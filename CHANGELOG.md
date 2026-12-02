@@ -5,7 +5,7 @@ a major version means a breaking change — see
 [Migrating to 18.0](https://rws8.tech/reference/migrating-18/) for the next one.
 Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-server/releases).
 
-## 18.40.0 — unreleased
+## 18.40.0 — 2026-12-02
 
 ### Added
 
