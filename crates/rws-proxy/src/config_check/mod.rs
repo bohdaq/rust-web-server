@@ -426,10 +426,34 @@ fn check_settings(settings: &[(String, String)], report: &mut ConfigReport) {
         let domain = get(&format!("RWS_CONFIG_VIRTUAL_HOST_{i}_DOMAIN"));
         let cert = get(&format!("RWS_CONFIG_VIRTUAL_HOST_{i}_CERT_FILE"));
         let key = get(&format!("RWS_CONFIG_VIRTUAL_HOST_{i}_KEY_FILE"));
+        let vhost_acme = get(&format!("RWS_CONFIG_VIRTUAL_HOST_{i}_ACME")).map(str::trim).filter(|v| !v.is_empty()).map(str::to_ascii_lowercase);
         if domain.is_none() && cert.is_none() && key.is_none() {
             break;
         }
         let label = format!("[[virtual_host]] {}", domain.unwrap_or("(no domain)"));
+        // A certificate rws orders itself (18.40.0): the files come later.
+        if let (Some(challenge), Some(d), Some(c), Some(k)) = (vhost_acme.as_deref(), domain, cert, key) {
+            if seen_domains.contains(&d) {
+                report.error(format!("{label}: a second [[virtual_host]] with the same domain; only one certificate can win"));
+            } else {
+                seen_domains.push(d);
+            }
+            if !matches!(challenge, "http-01" | "tls-alpn-01" | "dns-01" | "dns-persist-01") {
+                report.error(format!("{label}: acme = {challenge:?}: expected http-01, tls-alpn-01, dns-01 or dns-persist-01"));
+            } else if d.starts_with("*.") && !challenge.starts_with("dns-") {
+                report.error(format!("{label}: the wildcard needs acme = \"dns-01\" or \"dns-persist-01\""));
+            }
+            if !acme {
+                report.error(format!("{label}: acme needs the [acme] section (its CA, account and email); set [acme] domains"));
+            }
+            if c.trim().is_empty() || k.trim().is_empty() {
+                report.error(format!("{label}: acme needs cert_file and key_file (where rws keeps the certificate)"));
+            }
+            if challenge == "dns-01" {
+                check_acme_dns(&get, report);
+            }
+            continue;
+        }
         match (domain, cert, key) {
             (Some(d), Some(c), Some(k)) if !d.is_empty() => {
                 // Two entries with the same domain: only one certificate can

@@ -66,6 +66,16 @@ fn virtual_host_blocks_are_numbered_in_order() {
 }
 
 #[test]
+fn a_virtual_host_can_ask_for_acme() {
+    let _g = crate::test_env::lock();
+    let got = load_and_read(
+        "[[virtual_host]]\ndomain = \"*.example.com\"\ncert_file = \"w.pem\"\nkey_file = \"w.key\"\nacme = \"dns-01\"\n",
+        &["RWS_CONFIG_VIRTUAL_HOST_0_DOMAIN", "RWS_CONFIG_VIRTUAL_HOST_0_ACME"],
+    );
+    assert_eq!(vec![Some("*.example.com".into()), Some("dns-01".into())], got);
+}
+
+#[test]
 fn string_values_keep_spaces_quotes_and_hashes() {
     let _g = crate::test_env::lock();
     let got = load_and_read(

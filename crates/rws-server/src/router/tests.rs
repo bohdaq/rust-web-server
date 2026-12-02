@@ -276,3 +276,23 @@ fn conflicts_do_not_change_dispatch() {
     assert_eq!(b"first".to_vec(), r.content_range_list[0].body);
     assert_eq!(1, router.route_conflicts().len());
 }
+
+#[test]
+fn a_wildcard_route_host_matches_one_label_in_front() {
+    use super::host_matches;
+    for (actual, want) in [
+        ("a.example.com", true),
+        ("A.Example.COM", true),
+        ("a.example.com:443", true),
+        ("example.com", false),
+        ("a.b.example.com", false),
+        (".example.com", false),
+        ("aexample.com", false),
+        ("a.example.com.evil.test", false),
+        ("a.other.com", false),
+    ] {
+        assert_eq!(want, host_matches("*.example.com", actual), "{actual}");
+    }
+    // A route host without a wildcard stays exact.
+    assert!(!host_matches("example.com", "a.example.com"));
+}

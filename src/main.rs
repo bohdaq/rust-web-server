@@ -260,6 +260,23 @@ async fn start_acme(listener: Option<&std::net::TcpListener>) {
             let mgr = AcmeManager::new(cfg.clone());
             mgr.provision_until_ready().await;
             tokio::spawn(mgr.run_renewal_loop());
+            // Virtual hosts with a certificate of their own (18.40.0): in
+            // the background, so the main site serves meanwhile; the TLS
+            // listener reloads once one is first in place.
+            for vhost in cfg.virtual_hosts() {
+                tokio::spawn(async move {
+                    let before = std::fs::metadata(&vhost.cert_path).and_then(|m| m.modified()).ok();
+                    let cert_path = vhost.cert_path.clone();
+                    let mgr = AcmeManager::for_virtual_host(vhost);
+                    mgr.provision_until_ready().await;
+                    let after = std::fs::metadata(&cert_path).and_then(|m| m.modified()).ok();
+                    #[cfg(unix)]
+                    if after.is_some() && after != before {
+                        unsafe { libc::kill(libc::getpid(), libc::SIGHUP); }
+                    }
+                    mgr.run_renewal_loop().await;
+                });
+            }
             if rust_web_server::acme::on_demand::configured() {
                 if let Err(e) = rust_web_server::acme::on_demand::start(&cfg) {
                     eprintln!("[ACME] {e}");

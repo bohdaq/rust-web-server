@@ -1,6 +1,6 @@
 //! Unit tests for PEM loading (`load_certs` / `load_key` / `load_certified_key`).
 
-use super::{load_certified_key, load_certs, load_key};
+use super::{load_certified_key, load_certs, load_key, SniCertResolver};
 
 // Self-signed `CN=localhost` test fixtures (openssl, 100-year validity). The
 // three keys cover every private-key encoding `load_key` must accept.
@@ -157,4 +157,42 @@ fn fips_builds_offer_only_fips_algorithms() {
     assert!(provider.fips());
     assert!(!provider.cipher_suites.iter().any(|s| s.suite() == rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256), "ChaCha20 isn't FIPS-approved");
     assert!(crate::tls::require_fips(true).is_ok() && crate::tls::require_fips(false).is_err());
+}
+
+fn vhost(domain: &str, cert: &str, key: &str) -> crate::virtual_host::VirtualHostConfig {
+    crate::virtual_host::VirtualHostConfig { domain: domain.to_string(), cert_file: cert.to_string(), key_file: key.to_string() }
+}
+
+#[test]
+fn a_wildcard_virtual_host_serves_one_label_in_front() {
+    let cert = write_fixture("wild_cert.pem", CERT_PEM);
+    let key = write_fixture("wild_key.pem", RSA_PKCS1_KEY_PEM);
+    let exact_cert = write_fixture("exact_cert.pem", CERT_PEM);
+    let exact_key = write_fixture("exact_key.pem", EC_SEC1_KEY_PEM);
+    let resolver = SniCertResolver::build(
+        &[vhost("*.Example.com", cert.as_str(), key.as_str()), vhost("b.example.com", exact_cert.as_str(), exact_key.as_str())],
+        "",
+        "",
+    )
+    .unwrap();
+    let wild = resolver.lookup("a.example.com").expect("a.example.com");
+    assert!(std::sync::Arc::ptr_eq(&wild, &resolver.lookup("A.EXAMPLE.COM").unwrap()));
+    let exact = resolver.lookup("b.example.com").expect("its own");
+    assert!(!std::sync::Arc::ptr_eq(&wild, &exact), "an exact name wins over the wildcard");
+    for name in ["example.com", "a.b.example.com", "com", "a.other.com"] {
+        assert!(resolver.lookup(name).is_none(), "{name}");
+    }
+}
+
+#[test]
+fn an_acme_virtual_host_without_its_certificate_yet_is_skipped() {
+    let _g = crate::test_env::lock();
+    std::env::set_var("RWS_CONFIG_VIRTUAL_HOST_0_DOMAIN", "*.example.com");
+    std::env::set_var("RWS_CONFIG_VIRTUAL_HOST_0_ACME", "dns-01");
+    let built = SniCertResolver::build(&[vhost("*.example.com", "/nonexistent/rws/wild.pem", "/nonexistent/rws/wild.key")], "", "");
+    std::env::remove_var("RWS_CONFIG_VIRTUAL_HOST_0_ACME");
+    let not_acme = SniCertResolver::build(&[vhost("*.example.com", "/nonexistent/rws/wild.pem", "/nonexistent/rws/wild.key")], "", "");
+    std::env::remove_var("RWS_CONFIG_VIRTUAL_HOST_0_DOMAIN");
+    assert!(built.unwrap().lookup("a.example.com").is_none(), "the default until it is ordered");
+    assert!(not_acme.is_err(), "a missing file of a certificate you manage is still an error");
 }

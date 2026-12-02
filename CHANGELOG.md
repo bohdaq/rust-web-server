@@ -5,6 +5,26 @@ a major version means a breaking change — see
 [Migrating to 18.0](https://rws8.tech/reference/migrating-18/) for the next one.
 Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-server/releases).
 
+## 18.40.0 — unreleased
+
+### Added
+
+- **Wildcard hosts.** A route's `host = "*.example.com"` matches one label
+  in front of `example.com` (not the name itself, not two labels), and a
+  `[[virtual_host]] domain = "*.example.com"` certificate serves those
+  names; a name with a route or virtual host of its own wins when it comes
+  first (routes) or always (certificates). For a SaaS with a subdomain per
+  customer behind one route.
+- **A certificate rws orders for a virtual host.** `[[virtual_host]] acme =
+  "dns-01"` (or `http-01`, `tls-alpn-01`, `dns-persist-01`) has rws order
+  and renew that virtual host's certificate itself, beside the `[acme]`
+  one and with its own challenge: e.g. a wildcard by DNS-01 next to a
+  shared HTTP-01 certificate. Its files need not exist yet; the name gets
+  the default certificate until the first order, then rws reloads.
+  `rws --check` checks the challenge, the `[acme]` section it uses and,
+  for DNS-01, the provider. See
+  [Virtual hosting](https://rws8.tech/features/virtual-hosting/#a-certificate-rws-orders-for-a-virtual-host).
+
 ## 18.39.0 — 2026-11-22
 
 ### Security

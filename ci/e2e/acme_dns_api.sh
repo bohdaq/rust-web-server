@@ -7,12 +7,16 @@
 #   2. get one through Route 53 with requests the mock's own SigV4 check
 #      accepts, and report SignatureDoesNotMatch with a wrong secret;
 #   3. with dns-persist-01, print the record to publish, then — once it's
-#      published — get a wildcard certificate, leaving the record in place.
+#      published — get a wildcard certificate, leaving the record in place;
+#   4. keep an HTTP-01 [acme] certificate and, beside it, a [[virtual_host]]
+#      wildcard it orders by DNS-01 through the Cloudflare API, serve that
+#      wildcard for a name one label in front, and route that name by a
+#      `*.` route host.
 #
 #   ci/e2e/acme_dns_api.sh <rws> <pebble> <pebble-source-dir> <named> <nsupdate>
 #
 # rws must be built with the `acme` feature. Uses ports 8053 (BIND), 8450,
-# 8451, 8452, 8453 (rws HTTPS), 9190 (Cloudflare mock), 9191 (Route 53
+# 8451, 8452, 8453, 8454 (rws HTTPS), 5002 (HTTP-01), 9190 (Cloudflare mock), 9191 (Route 53
 # mock), 14000/15000 (Pebble).
 set -euo pipefail
 abs() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
@@ -151,5 +155,59 @@ grep -q "Found the DNS-PERSIST-01 record" rws.log || fail "persist: the record w
 echo "$(sans .rws/acme/cert.pem)" | grep -q 'DNS:\*\.persist\.example\.test' || fail "persist: no wildcard: $(sans .rws/acme/cert.pem)"
 [ -n "$(txt _validation-persist.persist.example.test)" ] || fail "persist: the record was removed"
 pass "DNS-PERSIST-01: told what to publish, then issued the wildcard with the record left in place"
+
+# ── 4. A virtual host's own wildcard, beside an HTTP-01 certificate ─────────
+mkdir -p "$WORK/vhost" && cd "$WORK/vhost"
+echo "the main site" > index.html
+cat > rws.config.toml <<CFG
+port = 8454
+http_redirect_port = 5002
+
+[acme]
+domains        = ["main.example.test"]
+email          = "ci@example.com"
+directory      = "https://localhost:14000/dir"
+ca_file        = "$MINICA"
+challenge_port = 5002
+dns_server     = "127.0.0.1:8053"
+dns_provider   = "cloudflare"
+dns_api_url    = "http://127.0.0.1:9190/client/v4"
+
+[[virtual_host]]
+domain    = "*.wild.example.test"
+cert_file = "$WORK/vhost/wild/cert.pem"
+key_file  = "$WORK/vhost/wild/key.pem"
+acme      = "dns-01"
+
+[[route]]
+name = "workspaces"
+[route.match]
+host = "*.wild.example.test"
+path = "/*"
+[route.action]
+type = "respond"
+[route.action.respond]
+status = 200
+body = "a workspace"
+CFG
+mkdir -p wild
+RWS_CONFIG_ACME_DNS_API_TOKEN="$CF_TOKEN" "$RWS" --check rws.config.toml > check.log || fail "vhost: rws --check: $(cat check.log)"
+RWS_CONFIG_ACME_DNS_API_TOKEN="$CF_TOKEN" "$RWS" > rws.log 2>&1 &
+PIDS+=($!)
+wait_for rws.log "Listening for TLS" 120 || fail "vhost: no main certificate"
+echo "$(sans .rws/acme/cert.pem)" | grep -q 'DNS:main\.example\.test' || fail "vhost: main certificate: $(sans .rws/acme/cert.pem)"
+for _ in $(seq 1 120); do [ -s wild/cert.pem ] && break; sleep 1; done
+[ -s wild/cert.pem ] || fail "vhost: the wildcard was not ordered"
+echo "$(sans wild/cert.pem)" | grep -q 'DNS:\*\.wild\.example\.test' || fail "vhost: not a wildcard: $(sans wild/cert.pem)"
+served() { echo | openssl s_client -connect 127.0.0.1:8454 -servername "$1" 2>/dev/null | openssl x509 -noout -ext subjectAltName | tail -1 | tr -d ' '; }
+for _ in $(seq 1 30); do served a.wild.example.test | grep -q 'wild' && break; sleep 1; done
+served a.wild.example.test | grep -q 'DNS:\*\.wild\.example\.test' || fail "vhost: a.wild.example.test got $(served a.wild.example.test)"
+served main.example.test | grep -q 'DNS:main\.example\.test' || fail "vhost: the main name got $(served main.example.test)"
+served a.b.wild.example.test | grep -q 'DNS:main\.example\.test' || fail "vhost: two labels in front got $(served a.b.wild.example.test)"
+body="$(curl -s --cacert /dev/null -k --resolve a.wild.example.test:8454:127.0.0.1 https://a.wild.example.test:8454/x)"
+[ "$body" = "a workspace" ] || fail "vhost: the *. route: $body"
+body="$(curl -s -k --resolve main.example.test:8454:127.0.0.1 https://main.example.test:8454/)"
+[ "$body" = "the main site" ] || fail "vhost: the main site: $body"
+pass "a virtual host's wildcard by DNS-01 beside an HTTP-01 certificate, served and routed by *."
 
 echo "all DNS API and DNS-PERSIST-01 checks passed"

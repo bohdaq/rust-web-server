@@ -308,6 +308,14 @@ an allowed name is served its certificate on the first request, a refused
 one the default, five simultaneous first requests make one order, and a
 restart orders nothing.
 
+## A second certificate: a virtual host's own
+
+`[acme]` orders one certificate, by one challenge. A `[[virtual_host]]`
+with `acme = "<challenge>"` gets a certificate of its own, ordered and
+renewed beside it (since 18.40.0) — typically a wildcard by DNS-01 next to
+a shared HTTP-01 certificate whose other names aren't in that DNS zone.
+See [Virtual hosting](/features/virtual-hosting/#a-certificate-rws-orders-for-a-virtual-host).
+
 ## Several replicas
 
 Replicas of one site behind a load balancer each run ACME for the same

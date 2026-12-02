@@ -288,6 +288,64 @@ key_file = "/tmp/b.key"
     assert!(has(&report.errors, "same domain"), "{report:?}");
 }
 
+#[test]
+fn a_virtual_host_whose_certificate_rws_orders() {
+    // A wildcard by DNS-01 beside the [acme] certificate: its files come
+    // later, so they need not exist.
+    let ok = check_str(r#"
+port = 443
+http_redirect_port = 80
+[acme]
+domains = ["example.com"]
+email = "ops@example.com"
+dns_provider = "cloudflare"
+dns_api_token = "token"
+
+[[virtual_host]]
+domain = "*.example.com"
+cert_file = "/nonexistent/rws/wild.pem"
+key_file = "/nonexistent/rws/wild.key"
+acme = "dns-01"
+"#);
+    // (A crate test build may lack the `acme` feature: that error is not ours.)
+    assert!(ok.errors.iter().all(|e| e.contains("`acme` feature")), "{ok:?}");
+
+    let no_acme = check_str(r#"
+[[virtual_host]]
+domain = "*.example.com"
+cert_file = "/nonexistent/rws/wild.pem"
+key_file = "/nonexistent/rws/wild.key"
+acme = "dns-01"
+"#);
+    assert!(has(&no_acme.errors, "needs the [acme] section"), "{no_acme:?}");
+
+    let http = check_str(r#"
+http_redirect_port = 80
+[acme]
+domains = ["example.com"]
+
+[[virtual_host]]
+domain = "*.example.com"
+cert_file = "/nonexistent/rws/wild.pem"
+key_file = "/nonexistent/rws/wild.key"
+acme = "http-01"
+"#);
+    assert!(has(&http.errors, "wildcard needs"), "{http:?}");
+
+    let no_provider = check_str(r#"
+http_redirect_port = 80
+[acme]
+domains = ["example.com"]
+
+[[virtual_host]]
+domain = "*.example.com"
+cert_file = "/nonexistent/rws/wild.pem"
+key_file = "/nonexistent/rws/wild.key"
+acme = "dns-01"
+"#);
+    assert!(has(&no_provider.errors, "dns_provider"), "{no_provider:?}");
+}
+
 // issue #25: --format=json gives CI and editors one machine-readable object.
 
 #[test]

@@ -349,6 +349,53 @@ impl AcmeConfig {
     /// `key_path` when they're empty, so setting only `RWS_CONFIG_ACME_DOMAINS`
     /// is enough for `Server::run_tls` to serve the issued certificate. An
     /// explicitly configured TLS path is left alone.
+    /// The `[[virtual_host]]`s whose certificate rws orders itself
+    /// (`acme = "<challenge>"`, since 18.40.0), each as a config of its own:
+    /// the virtual host's domain (a wildcard too, with a DNS challenge),
+    /// its `cert_file` and `key_file`, its challenge; the CA, account,
+    /// renewal settings and DNS provider are this (`[acme]`) one's. So one
+    /// rws keeps, say, its shared HTTP-01 certificate and a wildcard
+    /// one for `*.example.com` by DNS-01 side by side.
+    pub fn virtual_hosts(&self) -> Vec<AcmeConfig> {
+        let mut configs = Vec::new();
+        for i in 0.. {
+            let Some(domain) = non_empty_env(&format!("RWS_CONFIG_VIRTUAL_HOST_{i}_DOMAIN")) else {
+                break;
+            };
+            let Some(acme) = non_empty_env(&format!("RWS_CONFIG_VIRTUAL_HOST_{i}_ACME")) else {
+                continue;
+            };
+            let Some(challenge) = ChallengeType::parse(&acme) else {
+                eprintln!("[ACME] [[virtual_host]] {domain}: acme = {acme:?}: expected http-01, tls-alpn-01, dns-01 or dns-persist-01");
+                continue;
+            };
+            let (Some(cert_path), Some(key_path)) = (
+                non_empty_env(&format!("RWS_CONFIG_VIRTUAL_HOST_{i}_CERT_FILE")),
+                non_empty_env(&format!("RWS_CONFIG_VIRTUAL_HOST_{i}_KEY_FILE")),
+            ) else {
+                eprintln!("[ACME] [[virtual_host]] {domain}: acme needs cert_file and key_file (where to keep the certificate)");
+                continue;
+            };
+            let dns = match challenge {
+                ChallengeType::Dns01 => match DnsConfig::from_env() {
+                    Ok(dns) => Some(dns),
+                    Err(e) => {
+                        eprintln!("[ACME] [[virtual_host]] {domain}: {e}");
+                        continue;
+                    }
+                },
+                ChallengeType::DnsPersist01 => Some(DnsConfig {
+                    provider: DnsProvider::Manual { server: non_empty_env(Config::RWS_CONFIG_ACME_DNS_SERVER) },
+                    zone: None,
+                    propagation_secs: 0,
+                }),
+                _ => None,
+            };
+            configs.push(AcmeConfig { domains: vec![domain], cert_path, key_path, challenge, dns, ..self.clone() });
+        }
+        configs
+    }
+
     pub fn install_as_tls_certificate(&self) {
         if non_empty_env(Config::RWS_CONFIG_TLS_CERT_FILE).is_none() {
             std::env::set_var(Config::RWS_CONFIG_TLS_CERT_FILE, &self.cert_path);
@@ -552,12 +599,23 @@ fn challenge_response(key_auth: &str) -> String {
 /// Manages the ACME lifecycle: initial provisioning and automatic renewal.
 pub struct AcmeManager {
     config: AcmeConfig,
+    /// The `[acme]` certificate (the default one): its renewal is what the
+    /// admin API reports and can force. A virtual host's is not.
+    primary: bool,
 }
 
 impl AcmeManager {
     pub fn new(config: AcmeConfig) -> Self {
         install_hooks();
-        AcmeManager { config }
+        AcmeManager { config, primary: true }
+    }
+
+    /// A manager for a `[[virtual_host]]`'s own certificate (see
+    /// [`AcmeConfig::virtual_hosts`]): ordered and renewed like the main
+    /// one, beside it.
+    pub fn for_virtual_host(config: AcmeConfig) -> Self {
+        install_hooks();
+        AcmeManager { config, primary: false }
     }
 
     /// Provision a certificate if there is none, or renew it when it's due
@@ -820,15 +878,22 @@ impl AcmeManager {
     /// renewal it sends SIGHUP to itself (Unix) so the running server reloads
     /// the TLS certificate — only then (it used to on every check).
     pub async fn run_renewal_loop(self) {
-        renewal().running.store(true, std::sync::atomic::Ordering::SeqCst);
+        if self.primary {
+            renewal().running.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         let interval = renew_check_interval_secs();
         let mut next = crypto::read_cert_info(&self.config.cert_path)
             .map(|info| ((renewal_time(&info, None, self.config.renew_before_days) - unix_now()).max(60) as u64).min(interval))
             .unwrap_or(interval);
         loop {
-            let forced = tokio::select! {
-                _ = tokio::time::sleep(tokio::time::Duration::from_secs(next)) => false,
-                _ = renewal().now.notified() => true,
+            let forced = if self.primary {
+                tokio::select! {
+                    _ = tokio::time::sleep(tokio::time::Duration::from_secs(next)) => false,
+                    _ = renewal().now.notified() => true,
+                }
+            } else {
+                tokio::time::sleep(tokio::time::Duration::from_secs(next)).await;
+                false
             };
             let result = if forced {
                 println!("[ACME] Renewal of '{}' requested through the admin API, renewing...", self.config.cert_path);
@@ -837,7 +902,9 @@ impl AcmeManager {
             } else {
                 self.check().await
             };
-            renewal().record(&result);
+            if self.primary {
+                renewal().record(&result);
+            }
             match result {
                 Ok(RenewalCheck::Current { recheck_in }) => next = recheck_in,
                 Ok(RenewalCheck::Renewed) => {

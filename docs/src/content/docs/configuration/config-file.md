@@ -389,6 +389,12 @@ key_file  = "/etc/ssl/example.com.key"
 domain    = "api.example.com"
 cert_file = "/etc/ssl/api.example.com.pem"
 key_file  = "/etc/ssl/api.example.com.key"
+
+[[virtual_host]]
+domain    = "*.example.com"            # a wildcard (18.40.0)
+cert_file = "/var/lib/rws/wild/cert.pem"
+key_file  = "/var/lib/rws/wild/key.pem"
+acme      = "dns-01"                   # rws orders it, with [acme]'s CA and DNS provider
 ```
 
 ## `[[upstream]]`
@@ -446,7 +452,7 @@ All criteria are optional. A request must satisfy every criterion that is set.
 name = "api-proxy"
 
 [route.match]
-host         = "api.example.com"  # SNI hostname or Host header (exact match)
+host         = "api.example.com"  # Host header, else SNI hostname; "*.example.com": one label in front
 path         = "/api/*"           # Prefix match when ending with *; exact match otherwise
 method       = "POST"             # HTTP method (case-insensitive; matches any if omitted)
 content_type = "application/json" # Content-Type prefix match

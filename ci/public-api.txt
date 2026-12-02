@@ -8051,6 +8051,8 @@ pub fn rust_web_server::acme::AcmeConfig::clone(&self) -> Self
 pub fn rust_web_server::acme::AcmeConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub fn rust_web_server::acme::AcmeConfig::from_env() -> core::option::Option<Self>
 pub fn rust_web_server::acme::AcmeConfig::install_as_tls_certificate(&self)
+pub fn rust_web_server::acme::AcmeConfig::virtual_hosts(&self) -> alloc::vec::Vec<rust_web_server::acme::AcmeConfig>
+pub fn rust_web_server::acme::AcmeManager::for_virtual_host(rust_web_server::acme::AcmeConfig) -> Self
 pub fn rust_web_server::acme::AcmeManager::new(rust_web_server::acme::AcmeConfig) -> Self
 pub fn rust_web_server::acme::ChallengeType::as_str(&self) -> &'static str
 pub fn rust_web_server::acme::ChallengeType::clone(&self) -> Self

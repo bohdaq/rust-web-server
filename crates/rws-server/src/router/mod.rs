@@ -55,7 +55,8 @@ pub fn request_host<'a>(request: &'a Request, connection: &'a ConnectionInfo) ->
 }
 
 /// A route's `host` against the request's ([`request_host`]): ignoring ASCII
-/// case, and ignoring a port the route doesn't name (#50).
+/// case, and ignoring a port the route doesn't name (#50). A route host
+/// `*.example.com` matches one label in front of `example.com`.
 #[doc(hidden)]
 pub fn host_matches(expected: &str, actual: &str) -> bool {
     let actual = if expected.contains(':') {
@@ -67,7 +68,27 @@ pub fn host_matches(expected: &str, actual: &str) -> bool {
         actual.rsplit_once(':').map_or(actual, |(host, port)| if port.bytes().all(|b| b.is_ascii_digit()) { host } else { actual })
     };
     let expected = expected.trim_start_matches('[').trim_end_matches(']');
+    // `*.example.com` (18.40.0): any one label in front of example.com —
+    // `a.example.com`, not `example.com` or `a.b.example.com`, as a
+    // wildcard certificate covers.
+    if let Some(parent) = expected.strip_prefix("*.") {
+        return wildcard_covers(parent, actual);
+    }
     actual.eq_ignore_ascii_case(expected)
+}
+
+/// Whether `name` is one label in front of `parent` (`a.example.com` for
+/// `example.com`), ignoring ASCII case: what `*.<parent>` covers.
+#[doc(hidden)]
+pub fn wildcard_covers(parent: &str, name: &str) -> bool {
+    let Some(split) = name.len().checked_sub(parent.len() + 1) else {
+        return false;
+    };
+    let (label, rest) = name.split_at(split);
+    !label.is_empty()
+        && !label.contains('.')
+        && rest.as_bytes().first() == Some(&b'.')
+        && rest[1..].eq_ignore_ascii_case(parent)
 }
 
 type HandlerFn =

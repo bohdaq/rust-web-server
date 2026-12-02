@@ -75,8 +75,14 @@ impl SniCertResolver {
                 eprintln!("[TLS] virtual host '{}' has no cert/key — skipped", vh.domain);
                 continue;
             }
+            // A certificate rws orders itself (`acme = ...`) is not there
+            // before its first order: the host gets the default until then.
+            if acme_managed(&vh.domain) && !std::path::Path::new(&vh.cert_file).is_file() {
+                eprintln!("[TLS] virtual host '{}': no certificate yet (ACME orders it) — the default until then", vh.domain);
+                continue;
+            }
             let ck = load_certified_key(&vh.cert_file, &vh.key_file)?;
-            certs.insert(vh.domain.clone(), Arc::new(ck));
+            certs.insert(vh.domain.to_ascii_lowercase(), Arc::new(ck));
         }
 
         let default = if default_cert.is_empty() || default_key.is_empty() {
@@ -92,6 +98,26 @@ impl SniCertResolver {
     }
 }
 
+impl SniCertResolver {
+    /// The certificate for `sni`: its own, else a wildcard one for its
+    /// parent (`*.example.com` for `a.example.com`, since 18.40.0).
+    fn lookup(&self, sni: &str) -> Option<Arc<CertifiedKey>> {
+        let sni = sni.to_ascii_lowercase();
+        self.certs.get(&sni).cloned().or_else(|| {
+            let (_, parent) = sni.split_once('.')?;
+            parent.contains('.').then(|| self.certs.get(&format!("*.{parent}")).cloned()).flatten()
+        })
+    }
+}
+
+/// Whether a `[[virtual_host]]` for `domain` has rws order its certificate
+/// (`RWS_CONFIG_VIRTUAL_HOST_<n>_ACME` set).
+fn acme_managed(domain: &str) -> bool {
+    (0..).map_while(|i| std::env::var(format!("RWS_CONFIG_VIRTUAL_HOST_{i}_DOMAIN")).ok().map(|d| (i, d))).any(|(i, d)| {
+        d.eq_ignore_ascii_case(domain) && std::env::var(format!("RWS_CONFIG_VIRTUAL_HOST_{i}_ACME")).is_ok_and(|a| !a.trim().is_empty())
+    })
+}
+
 impl ResolvesServerCert for SniCertResolver {
     fn resolve(&self, hello: ClientHello) -> Option<Arc<CertifiedKey>> {
         // A TLS-ALPN-01 validation gets the challenge certificate or
@@ -101,7 +127,7 @@ impl ResolvesServerCert for SniCertResolver {
             return hello.server_name().and_then(acme.challenge_certificate);
         }
         let sni = hello.server_name();
-        let configured = sni.and_then(|sni| self.certs.get(sni).cloned());
+        let configured = sni.and_then(|sni| self.lookup(sni));
         let configured = configured.or_else(|| sni.zip(acme).and_then(|(sni, acme)| (acme.on_demand_certificate)(sni)));
         configured.or_else(|| self.default.clone())
     }

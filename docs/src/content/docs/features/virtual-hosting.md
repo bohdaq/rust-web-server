@@ -36,6 +36,41 @@ cert_file = "/etc/ssl/api-example.pem"
 key_file  = "/etc/ssl/api-example.key"
 ```
 
+### Wildcards
+
+A `domain` of `*.example.com` (since 18.40.0) serves every name one label
+in front of `example.com` — `a.example.com`, not `example.com` or
+`a.b.example.com`, as browsers accept a wildcard certificate. A name with
+a `[[virtual_host]]` of its own wins over the wildcard.
+
+### A certificate rws orders for a virtual host
+
+`acme` (since 18.40.0) makes rws order and renew the virtual host's
+certificate itself, with its own challenge, beside the `[acme]` one: the
+shared certificate stays on HTTP-01 while a wildcard is proven by DNS-01.
+The CA, account, email and DNS provider are the `[acme]` section's
+(which needs `domains` of its own); `cert_file` and `key_file` say where
+the certificate is kept, and need not exist yet — until the first order
+the name gets the default certificate, and once it is in place rws
+reloads.
+
+```toml
+[acme]
+domains      = ["example.com", "www.example.com"]   # HTTP-01, the default
+email        = "ops@example.com"
+dns_provider = "cloudflare"          # used by the virtual host's DNS-01
+# dns_api_token in RWS_CONFIG_ACME_DNS_API_TOKEN
+
+[[virtual_host]]
+domain    = "*.example.com"
+cert_file = "/var/lib/rws/wildcard/cert.pem"
+key_file  = "/var/lib/rws/wildcard/key.pem"
+acme      = "dns-01"                 # or http-01, tls-alpn-01, dns-persist-01
+```
+
+A route can match the same names with `host = "*.example.com"` (see
+[route.match](/configuration/config-file/#routematch)).
+
 ## Configuring virtual hosts via environment variables
 
 The same configuration is available through numbered environment variables,
@@ -49,13 +84,15 @@ RWS_CONFIG_VIRTUAL_HOST_0_KEY_FILE=/etc/ssl/example.key
 RWS_CONFIG_VIRTUAL_HOST_1_DOMAIN=api.example.com
 RWS_CONFIG_VIRTUAL_HOST_1_CERT_FILE=/etc/ssl/api-example.pem
 RWS_CONFIG_VIRTUAL_HOST_1_KEY_FILE=/etc/ssl/api-example.key
+RWS_CONFIG_VIRTUAL_HOST_1_ACME=http-01     # optional: rws orders it
 ```
 
 ## How SNI resolution works
 
 `SniCertResolver` implements `rustls::server::ResolvesServerCert`. It holds a
-`HashMap<String, Arc<CertifiedKey>>` keyed by the exact SNI hostname, plus an
-optional default. The resolver is built once at startup (or after SIGHUP) by
+`HashMap<String, Arc<CertifiedKey>>` keyed by the SNI hostname (lower case),
+plus an optional default; a name without its own entry gets the `*.` entry
+for its parent, if there is one. The resolver is built once at startup (or after SIGHUP) by
 `create_tls_acceptor_from_vhosts()`:
 
 ```rust

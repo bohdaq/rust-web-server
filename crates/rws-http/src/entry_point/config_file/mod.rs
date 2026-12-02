@@ -143,7 +143,7 @@ pub const SETTINGS_WITHOUT_FLAG: &[&str] = &[
 const PROXY_TABLES: &[&str] = &["route", "upstream", "tcp_proxy", "udp_proxy", "ws_proxy", "middleware", "authz"];
 
 /// `[[virtual_host]]` fields, set as `RWS_CONFIG_VIRTUAL_HOST_<n>_<FIELD>`.
-const VIRTUAL_HOST_FIELDS: &[&str] = &["DOMAIN", "CERT_FILE", "KEY_FILE"];
+const VIRTUAL_HOST_FIELDS: &[&str] = &["DOMAIN", "CERT_FILE", "KEY_FILE", "ACME"];
 
 /// The settings of a `rws.config.toml` document, resolved to the
 /// `RWS_CONFIG_*` variables they set — without touching the environment.
