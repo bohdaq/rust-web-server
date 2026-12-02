@@ -7,6 +7,13 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ## 18.40.0 — unreleased
 
+### Security
+
+- **kube 4.2.1** (RUSTSEC-2026-0600: kube's `openssl-tls` connector also
+  trusted OpenSSL's default CA store). rws uses kube's `rustls-tls`
+  connector only (the `k8s` and `gateway-api` features), so it was not
+  affected; the update clears the advisory.
+
 ### Added
 
 - **Wildcard hosts.** A route's `host = "*.example.com"` matches one label
