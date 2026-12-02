@@ -23,6 +23,7 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; only via tera (templates)" },
     { id = "RUSTSEC-2026-0555", reason = "unmaintained, no vulnerability; only via tera (templates)" },
     { id = "RUSTSEC-2026-0559", reason = "unmaintained, no vulnerability; only via tera (templates)" },
+    { id = "RUSTSEC-2026-0600", reason = "kube openssl-tls connector only; rws enables rustls-tls, never openssl-tls" },
 ]
 
 [licenses]

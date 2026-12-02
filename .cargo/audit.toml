@@ -18,4 +18,11 @@ ignore = [
     # optional `model-sqlite` feature); neither sqlx 0.8.6 nor 0.9.0 accepts
     # the fixed libsqlite3-sys 0.39. Drop this when sqlx does.
     "RUSTSEC-2026-0459",
+    # RUSTSEC-2026-0600 (kube-client): the `openssl-tls` connector also
+    # trusted OpenSSL's default CA store. rws builds kube with `rustls-tls`
+    # only (default-features = false), so the connector isn't compiled in.
+    # kube 4.2.1 fixes it but changes feature unification under
+    # --all-features (bindgen with syn 3 no longer builds); drop this with
+    # the next kube update that builds.
+    "RUSTSEC-2026-0600",
 ]
