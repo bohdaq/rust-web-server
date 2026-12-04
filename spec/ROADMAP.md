@@ -344,7 +344,7 @@ Plan and gap review for developers and enterprises: [ADOPTION.md](ADOPTION.md) (
 ## 18.42.0 — Enterprise readiness
 
 - **#102** **Logs for security monitoring** — OTLP logs, syslog/CEF, IP anonymisation and header redaction in access logs, a hash-chained audit log. *Released in 18.28.0: OTLP logs with trace ids (`ci/e2e/otlp.sh` checks them), RFC 5424 syslog over UDP/TCP/Unix, `truncate`/`hash` IP anonymisation, query and header redaction, the audit log's hash chain with `rws ctl audit --verify`. Left: a CEF line format, syslog over TLS (RFC 5425).*
-- **#103** **Supply chain** — OpenSSF Scorecard, reproducible builds, a SLSA statement, a signed Helm chart.
+- **#103** ✅ *Unreleased: `ci/release_build.sh` (reproducible archives with a BUILDINFO), the release's `reproduce` job and `ci/reproduce_release.sh` (bit-for-bit rebuild of a published archive), `reproducible.yml` (two builds compared), `scorecard.yml`, the Helm chart signed with cosign and attested; SLSA v1 provenance on every artifact, documented under Verifying a release.* **Supply chain** — OpenSSF Scorecard, reproducible builds, a SLSA statement, a signed Helm chart.
 - **#104** **HA/DR and upgrade runbook** — with an N-1 → N compatibility e2e.
 - **#105** **SCIM and LDAP for admin users**, admin roles scoped per host.
 - **#106** **Module maturity tiers** — production / preview per module, with conformance status, on the docs home.

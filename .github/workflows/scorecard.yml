@@ -1,0 +1,43 @@
+name: OpenSSF Scorecard
+
+# The project's OpenSSF Scorecard (https://scorecard.dev): branch protection,
+# pinned dependencies, token permissions, signed releases, fuzzing, SAST and
+# more, checked weekly and on every push to main. Results are published to
+# the Scorecard API (the README badge) and to GitHub code scanning.
+#
+# publish_results requires this file to stay simple: no top-level env or
+# defaults, and only the actions below (pinned by commit, as Scorecard asks).
+on:
+  branch_protection_rule:
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      # Code scanning results, and the OIDC token publish_results needs.
+      security-events: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: scorecard-sarif
+          path: results.sarif
+          retention-days: 5
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: results.sarif

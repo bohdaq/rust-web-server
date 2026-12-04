@@ -45,8 +45,8 @@ working until the next major version, for at least six months. The policy in ful
 
 ## Verifying a release
 
-Release binaries carry GitHub build-provenance attestations and container
-images are signed keyless with Sigstore cosign; each release has a
+Release binaries carry GitHub build-provenance attestations (SLSA v1
+provenance) and container images are signed keyless with Sigstore cosign; each release has a
 CycloneDX SBOM:
 
 ```sh
@@ -55,6 +55,11 @@ cosign verify ghcr.io/bohdaq/rws:<version> \
   --certificate-identity-regexp '^https://github.com/bohdaq/rust-web-server/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+The Helm chart (`oci://ghcr.io/bohdaq/charts/rws`) is signed and attested
+the same way, and the Linux archives are reproducible bit for bit:
+`ci/reproduce_release.sh <version>` rebuilds one and compares it with the
+published archive. Details: [Verifying a release](https://rws8.tech/docs/getting-started/installation/#verifying-a-release).
 
 ## How rws is tested
 

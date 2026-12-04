@@ -5,6 +5,7 @@
 [![docs.rs](https://docs.rs/rust-web-server/badge.svg)](https://docs.rs/rust-web-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![MSRV: 1.99](https://img.shields.io/badge/rust-1.99%2B-blue.svg)](https://www.rust-lang.org)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/bohdaq/rust-web-server/badge)](https://scorecard.dev/viewer/?uri=github.com/bohdaq/rust-web-server)
 
 **A Rust web framework and a single-binary web server, on one engine.** Build an app with typed routes, an async ORM, templates, auth, jobs and an MCP server — or run the `rws` binary as a static server and reverse proxy with automatic HTTPS, HTTP/3 and load balancing, configured in one TOML file. Moving between the two doesn't mean switching tools.
 
