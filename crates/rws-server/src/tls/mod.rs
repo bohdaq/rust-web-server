@@ -267,7 +267,7 @@ pub fn pkcs11_uri(key: &str) -> bool {
     key.trim_start().get(..7).is_some_and(|p| p.eq_ignore_ascii_case("pkcs11:"))
 }
 
-fn load_certs(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
+pub(crate) fn load_certs(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
     let bytes = std::fs::read(path)
         .map_err(|e| format!("failed to read cert file '{}': {}", path, e))?;
     CertificateDer::pem_slice_iter(&bytes)
@@ -275,7 +275,7 @@ fn load_certs(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
         .map_err(|e| format!("failed to parse certs from '{}': {}", path, e))
 }
 
-fn load_key(path: &str) -> Result<PrivateKeyDer<'static>, String> {
+pub(crate) fn load_key(path: &str) -> Result<PrivateKeyDer<'static>, String> {
     let bytes = std::fs::read(path)
         .map_err(|e| format!("failed to read key file '{}': {}", path, e))?;
     // Accepts the first PKCS#8, PKCS#1 (RSA) or SEC1 (EC) key in the file.

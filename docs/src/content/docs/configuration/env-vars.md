@@ -208,7 +208,10 @@ don't use them.
 | `RWS_CONFIG_ACCESS_LOG_IP_HASH_SECRET` | (none) | string | The HMAC-SHA256 key for `access_log_anonymize_ip = "hash"`; without it `hash` truncates. Hidden in startup output and `/admin/api/v1/config`. |
 | `RWS_CONFIG_LOG_REDACT_QUERY` | (none) | comma list | Query parameter names whose values are logged as `REDACTED` in paths and `Referer`s, e.g. `token,api_key` (since 18.28.0). Hot-reloadable. |
 | `RWS_CONFIG_LOG_REDACT_HEADERS` | (none) | comma list | Header names whose values are logged as `REDACTED`, besides `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie`, which never are logged (since 18.28.0). Hot-reloadable. |
-| `RWS_CONFIG_ACCESS_LOG_SYSLOG` | (none) | `udp://host:port`, `tcp://host:port`, `unix:///path` | Also send access-log lines to this syslog server as RFC 5424 messages (TCP: octet counting), from a background thread (since 18.28.0). Port 514 when left out. Read at startup. See [Syslog](/deployment/observability/#syslog). |
+| `RWS_CONFIG_ACCESS_LOG_SYSLOG` | (none) | `udp://host:port`, `tcp://host:port`, `tls://host:port`, `unix:///path` | Also send access-log lines to this syslog server as RFC 5424 messages (TCP and TLS: octet counting), from a background thread (since 18.28.0; `tls://`, RFC 5425, since 18.41.0). Port 514 when left out, 6514 for `tls://`. Read at startup. See [Syslog](/deployment/observability/#syslog). |
+| `RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE` | (WebPKI roots) | path | PEM roots that a `tls://` syslog server's certificate must chain to (since 18.41.0). |
+| `RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE` | (none) | path | Client certificate chain (PEM) for `tls://` syslog servers that require one; needs the key file too (since 18.41.0). |
+| `RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE` | (none) | path | That certificate's private key (PEM). |
 | `RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY` | `local0` | facility name or 0–23 | The syslog facility of those messages. |
 | `RWS_CONFIG_MIN_FREE_DISK` | larger of 1% and 1G | size or `N%` | Below this much free space on its filesystem rws stops writing the access-log file and disk-cache entries (dropped and counted) until space returns; `0` turns it off (since 18.15.0). See [Disk safety](/deployment/observability/#disk-safety). |
 | `RWS_CONFIG_TRAFFIC_ENABLED` | on with the admin API | boolean | Count visitors (people, AI, bots) for the admin UI's Traffic page; `false` turns it off (since 18.15.0). |
@@ -225,7 +228,7 @@ don't use them.
 | `RWS_CONFIG_TRAFFIC_IGNORE_REFERRERS` | (none) | comma list of domains | Referrer spam (since 18.36.1): visits these sites (and their subdomains) send count as direct, and they are never listed as referrers. |
 | `RWS_CONFIG_TRAFFIC_PROBE_ADDRESSES` | `false` | boolean | Keep the addresses of scanners (requests for `/.env`, `/.git/config`…) in the **Probe sources** list, to block them (since 18.35). Off: country and network only, no address kept. |
 | `RWS_CONFIG_TRAFFIC_GEO_DB` | the built-in table | path | A country table in `ci/gen_geo.py`'s format to use instead of the built-in one (since 18.31.0). Unreadable: the built-in one, with a warning. |
-| `RWS_CONFIG_LOG_FORMAT` | `json` | `json`, `combined`, `off` | Log format for access logs. `json` writes structured JSON. `combined` writes Combined Log Format (Apache/nginx-compatible). `off` (or `none`) writes no per-request line — e.g. behind a proxy that already logs. Hot-reloadable. |
+| `RWS_CONFIG_LOG_FORMAT` | `json` | `json`, `combined`, `cef`, `off` | Log format for access logs. `json` writes structured JSON. `combined` writes Combined Log Format (Apache/nginx-compatible). `cef` writes [Common Event Format](/deployment/observability/#common-event-format-cef) for SIEMs (since 18.41.0). `off` (or `none`) writes no per-request line — e.g. behind a proxy that already logs. Hot-reloadable. |
 
 The log format is hot-reloadable.
 

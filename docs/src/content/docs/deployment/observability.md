@@ -133,6 +133,32 @@ println!("{}", line);
 
 `RWS_CONFIG_LOG_FORMAT=off` writes no access log at all.
 
+### Common Event Format (CEF)
+
+`log_format = "cef"` (since 18.41.0) writes ArcSight Common Event Format,
+which ArcSight, Splunk, QRadar, Microsoft Sentinel and Elastic parse
+without a custom parser — usually sent over [syslog](#syslog):
+
+```
+CEF:0|rws|rws|18.41.0|404|Not Found|5|rt=1764849600123 src=203.0.113.9 requestMethod=GET request=/missing app=HTTP/1.1 outcome=404 out=9 dhost=example.com requestClientApplication=curl/8.5.0
+```
+
+| CEF field | Value |
+|---|---|
+| Device Vendor, Product, Version | `rws`, `rws`, the rws version |
+| Signature ID | the status code |
+| Name | the reason phrase (`HTTP <code>` when there is none) |
+| Severity | `3` below 400, `5` for 4xx, `7` for 5xx |
+| `rt` | the time, milliseconds since the epoch |
+| `src` | the client address (after [anonymisation](#anonymised-addresses-and-redaction); a hashed address goes in `cs1` with `cs1Label=clientIpHash`, since it isn't an IP) |
+| `requestMethod`, `request`, `app` | method, request target (query values redacted as configured), protocol |
+| `outcome`, `out` | status code, response body bytes |
+| `dhost`, `requestClientApplication`, `requestContext` | `Host`, `User-Agent`, `Referer`, when sent (header redaction applies) |
+
+Values escape `\` and `=` with a backslash and line breaks as `\n`/`\r`, so a
+request target can't add a key or a line. `Log::cef(&request, &response,
+&peer_addr)` returns the same line for your own code.
+
 ### Buffered writes
 
 Access-log lines are buffered per worker thread and written to stdout by a
@@ -291,8 +317,8 @@ log_redact_headers          = ["x-api-key"]         # header values → REDACTED
 server too, besides stdout or the [file](#writing-to-a-file):
 
 ```toml
-log_format                 = "json"                 # what SIEMs parse best
-access_log_syslog          = "tcp://siem.internal:6514"   # or udp://host:514, unix:///dev/log
+log_format                 = "cef"                  # or "json"; both parse without a custom parser
+access_log_syslog          = "tls://siem.internal:6514"   # or tcp://host:514, udp://host:514, unix:///dev/log
 access_log_syslog_facility = "local0"               # default; any facility name or 0–23
 ```
 
@@ -303,14 +329,45 @@ Each line is one RFC 5424 message, severity `info`, APP-NAME `rws`, MSGID
 <134>1 2026-11-04T12:00:00Z web-1 rws 4242 access - {"time":"2026-11-04T12:00:00Z","remote_addr":"203.0.113.0",…}
 ```
 
-Over TCP messages are framed by octet counting (RFC 6587: `LEN SP MSG`),
-which rsyslog, syslog-ng, Splunk and Graylog accept; over UDP and Unix
-sockets each is one datagram. Nothing is sent on the request path: the
+Over TCP and TLS messages are framed by octet counting (RFC 6587: `LEN SP
+MSG`), which rsyslog, syslog-ng, Splunk and Graylog accept; over UDP and
+Unix sockets each is one datagram. Nothing is sent on the request path: the
 background thread that flushes the access log every 100 ms hands each
 batch to the thread `rws-syslog`. While the server is unreachable up to
-8 MiB of lines wait, then lines are dropped; a TCP connection is re-made
-on the next batch. Read at startup; plain TCP only (put a local relay in
-front for TLS).
+8 MiB of lines wait, then lines are dropped; a TCP or TLS connection is
+re-made on the next batch. Read at startup.
+
+#### Syslog over TLS
+
+`tls://host:port` (since 18.41.0; port 6514 when left out) is RFC 5425:
+the same octet-counted frames inside TLS. The server's certificate is
+checked for the host name in the URL, against the WebPKI roots or — usual
+for a log collector — your own CA; servers that require a client
+certificate get one:
+
+```toml
+access_log_syslog                  = "tls://logs.internal:6514"
+access_log_syslog_ca_file          = "/etc/rws/syslog-ca.pem"      # PEM roots instead of the WebPKI roots
+access_log_syslog_client_cert_file = "/etc/rws/syslog-client.pem"  # mutual TLS, both or neither
+access_log_syslog_client_key_file  = "/etc/rws/syslog-client.key"
+```
+
+The rsyslog side:
+
+```
+global(DefaultNetstreamDriver="gtls"
+       DefaultNetstreamDriverCAFile="/etc/rsyslog/ca.pem"
+       DefaultNetstreamDriverCertFile="/etc/rsyslog/server.pem"
+       DefaultNetstreamDriverKeyFile="/etc/rsyslog/server.key")
+module(load="imtcp" StreamDriver.Name="gtls" StreamDriver.Mode="1"
+       StreamDriver.AuthMode="x509/certvalid")   # anon: no client certificate
+input(type="imtcp" port="6514")
+```
+
+A certificate the roots don't trust fails the handshake: that batch's
+lines wait in the queue like any unreachable server's, and the error is
+printed (at most once a minute). `rws --check` reports CA and client files
+it can't load. Needs a build with TLS (the default; not `http1`-only).
 
 ### OTLP logs
 

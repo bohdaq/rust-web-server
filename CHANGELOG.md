@@ -74,6 +74,22 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
     publishing to scorecard.dev and code scanning; a README badge.
   - Release artifacts' attestations are SLSA v1 provenance; the docs show
     how to verify each.
+- **Logs for security monitoring, completed** (#102):
+  - **`log_format = "cef"`**: access-log lines in ArcSight Common Event
+    Format for SIEMs — Signature ID the status, Name the reason phrase,
+    Severity 3/5/7, and the dictionary keys `rt`, `src`, `requestMethod`,
+    `request`, `app`, `outcome`, `out`, `dhost`, `requestClientApplication`,
+    `requestContext`, with IP anonymisation and query/header redaction
+    applied (a hashed address goes in `cs1`). `Log::cef` returns the line.
+  - **Syslog over TLS** (RFC 5425): `access_log_syslog = "tls://host:6514"`,
+    with `access_log_syslog_ca_file` for a private CA and
+    `access_log_syslog_client_cert_file`/`_client_key_file` for servers that
+    require a client certificate; `rws --check` loads them. A refusal after
+    a TLS 1.3 handshake (a missing or untrusted client certificate) is
+    noticed at connect, not written into a dead connection.
+  - `ci/e2e/syslog_tls.sh` (job `e2e (syslog-tls)`): CEF lines over TLS into
+    rsyslog's gtls driver with client certificates required, and both
+    refusals.
 - **High availability and upgrade runbook** (#104):
   [a new page](https://rws8.tech/deployment/upgrades/) — topologies and what
   Redis shares, where every piece of state lives and what to back up, a

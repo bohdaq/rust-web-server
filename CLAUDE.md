@@ -42,6 +42,8 @@ ci/e2e/otlp.sh target/debug/rws <otelcol-contrib-binary>
 ci/e2e/proxy_policies.sh target/debug/rws
 #   Upgrade from the previous release and roll back (CI uses the latest published release's Linux binary)
 ci/e2e/upgrade.sh <previous-rws> target/debug/rws
+#   CEF access-log lines over syslog over TLS (RFC 5425) into rsyslog with client certificates (apt: rsyslog rsyslog-gnutls)
+ci/e2e/syslog_tls.sh target/debug/rws [rsyslogd]
 #   PROXY protocol v1/v2 behind HAProxy, plain and TLS listeners
 ci/e2e/proxy_protocol.sh target/debug/rws "$(command -v haproxy)"
 #   The pages that build a project (Library Quick Start, migration guides, deploy recipes) — every file, command and output as written; deploy recipes need Docker (QUICK_START_CARGO_FLAGS=--ignore-rust-version on an older toolchain)
