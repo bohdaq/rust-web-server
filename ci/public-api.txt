@@ -7133,6 +7133,7 @@ pub const rust_web_server::entry_point::Config::RWS_DEFAULT_IP: &'static str
 pub const rust_web_server::entry_point::Config::RWS_DEFAULT_PORT: &'static i32
 pub const rust_web_server::entry_point::Config::RWS_DEFAULT_REQUEST_ALLOCATION_SIZE_IN_BYTES: &'static i64
 pub const rust_web_server::entry_point::Config::RWS_DEFAULT_THREAD_COUNT: &'static i32
+pub const rust_web_server::entry_point::PLATFORM_PORT: &str
 pub const rust_web_server::entry_point::RwsEnv::VAR: &'static str
 pub const rust_web_server::entry_point::config_file::SETTINGS_WITHOUT_FLAG: &[&str]
 pub const rust_web_server::error::problem::PROBLEM_JSON: &str
@@ -8737,6 +8738,7 @@ pub fn rust_web_server::entry_point::config_file::override_environment_variables
 pub fn rust_web_server::entry_point::config_file::read_config_file(core::io::cursor::Cursor<&[u8]>, alloc::string::String) -> core::result::Result<bool, alloc::string::String>
 pub fn rust_web_server::entry_point::config_file::suggestion(&str) -> core::option::Option<alloc::string::String>
 pub fn rust_web_server::entry_point::config_source() -> core::option::Option<alloc::string::String>
+pub fn rust_web_server::entry_point::default_port(core::option::Option<&str>) -> alloc::string::String
 pub fn rust_web_server::entry_point::edit_distance(&str, &str) -> usize
 pub fn rust_web_server::entry_point::environment_variables::read_system_environment_variables()
 pub fn rust_web_server::entry_point::get_ip_port_thread_count() -> (alloc::string::String, i32, i32)
