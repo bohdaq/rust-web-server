@@ -1,0 +1,93 @@
+name: Reproducible builds
+
+# Release archives must be reproducible: the same commit and toolchain give
+# the same bytes wherever they're built (ci/release_build.sh). This builds
+# the x86_64 Linux release archive twice — two checkouts in different
+# directories, separate CARGO_HOME and target directories — and fails unless
+# both are identical. workflow_dispatch with a tag instead rebuilds that
+# published release and compares it with the archive on GitHub Releases
+# (ci/reproduce_release.sh; the release workflow does the same for every
+# new release).
+on:
+  pull_request:
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - "**/build.rs"
+      - ci/release_build.sh
+      - ci/reproduce_release.sh
+      - .github/workflows/release.yml
+      - .github/workflows/reproducible.yml
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 3"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A published release (18.41.0 or later) to rebuild and compare; empty builds the branch twice
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reproducible-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_AUDITABLE_VERSION: 0.7.8
+  TARGET: x86_64-unknown-linux-musl
+  # The Linux release features (release.yml's matrix).
+  FEATURES: "acme auth sso mimalloc gateway-api wasm-plugins storage-s3 model-postgres"
+
+jobs:
+  twice:
+    if: ${{ !inputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: first
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-auditable@${{ env.CARGO_AUDITABLE_VERSION }}
+      - name: First build
+        working-directory: first
+        run: ci/release_build.sh 0.0.0-check "$TARGET" "$FEATURES"
+      - name: Second build, elsewhere, with its own CARGO_HOME and target directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/another/place"
+          cp -a first "$RUNNER_TEMP/another/place/second"
+          rm -rf "$RUNNER_TEMP/another/place/second/target" "$RUNNER_TEMP/another/place/second"/rws-*
+          mkdir -p "$RUNNER_TEMP/cargo-home"
+          cp -r ~/.cargo/bin "$RUNNER_TEMP/cargo-home/"
+          cd "$RUNNER_TEMP/another/place/second"
+          CARGO_HOME="$RUNNER_TEMP/cargo-home" CARGO_TARGET_DIR="$RUNNER_TEMP/target-b" \
+            ci/release_build.sh 0.0.0-check "$TARGET" "$FEATURES"
+      - name: Compare
+        run: |
+          a="first/rws-0.0.0-check-$TARGET.tar.gz"
+          b="$RUNNER_TEMP/another/place/second/rws-0.0.0-check-$TARGET.tar.gz"
+          sha256sum "$a" "$b"
+          if ! cmp -s "$a" "$b"; then
+            echo "::error::the two builds differ"
+            cmp "first/rws-0.0.0-check-$TARGET/rws" "$RUNNER_TEMP/another/place/second/rws-0.0.0-check-$TARGET/rws" || true
+            exit 1
+          fi
+          echo "identical, bit for bit"
+
+  release:
+    if: ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Rebuild ${{ inputs.tag }} and compare with the published archive
+        run: ci/reproduce_release.sh "${{ inputs.tag }}" "$TARGET"

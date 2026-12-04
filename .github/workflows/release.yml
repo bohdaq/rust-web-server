@@ -23,8 +23,10 @@ name: Release
 # Supply chain: binaries are built with cargo-auditable (the dependency list
 # is embedded, so `cargo audit bin rws` works on a deployed binary), the
 # release carries a CycloneDX SBOM, every archive and image gets a GitHub
-# build-provenance attestation (`gh attestation verify`), and images are
-# signed keyless with cosign (`cosign verify`, identity = this workflow).
+# build-provenance attestation (`gh attestation verify`; SLSA v1 provenance),
+# images and the Helm chart are signed keyless with cosign (`cosign verify`,
+# identity = this workflow), and the Linux archives are reproducible: the
+# `reproduce` job rebuilds the x86_64 one and requires identical bytes.
 #
 # Re-running for an existing tag (e.g. after fixing this workflow) is
 # supported via workflow_dispatch; every step is idempotent.
@@ -45,6 +47,8 @@ permissions:
   attestations: write
 
 env:
+  # Pinned: its version is part of the binary and of BUILDINFO (ci/release_build.sh).
+  CARGO_AUDITABLE_VERSION: 0.7.8
   TAG: ${{ inputs.tag || github.ref_name }}
   CARGO_TERM_COLOR: always
 
@@ -248,41 +252,47 @@ jobs:
       - name: Install musl tools
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: GNU tar (reproducible archives need --sort)
+        if: runner.os == 'macOS'
+        run: brew install gnu-tar
       - name: Install NASM (aws-lc-sys on Windows)
         if: runner.os == 'Windows'
         uses: ilammy/setup-nasm@v1
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - uses: taiki-e/install-action@cargo-auditable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-auditable@${{ env.CARGO_AUDITABLE_VERSION }}
 
-      - name: Build
+      - name: Build and package (reproducible)
         # acme: automatic HTTPS; auth: JWT / basic auth in config-driven routes;
         # mimalloc: the allocator (musl's own is much slower than glibc's);
         # gateway-api on Linux (see the matrix).
         # cargo auditable embeds the dependency list (`cargo audit bin`).
-        run: cargo auditable build --release --bin rws --features "${{ matrix.features }}" --target ${{ matrix.target }}
+        # ci/release_build.sh fixes paths and timestamps and writes BUILDINFO
+        # into the archive, so the `reproduce` job (and anyone, with
+        # ci/reproduce_release.sh) can rebuild it bit for bit.
+        if: runner.os != 'Windows'
+        run: |
+          ci/release_build.sh "$TAG" "${{ matrix.target }}" "${{ matrix.features }}" "${{ matrix.suffix }}"
+          echo "ARCHIVE=rws-$TAG-${{ matrix.target }}${{ matrix.suffix }}.tar.gz" >> "$GITHUB_ENV"
 
-      - name: Package
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cargo auditable build --locked --release --bin rws --features "${{ matrix.features }}" --target ${{ matrix.target }}
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
         shell: bash
         run: |
           name="rws-$TAG-${{ matrix.target }}${{ matrix.suffix }}"
           mkdir "$name"
           cp -R README.md LICENSE "$name/"
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            cp "target/${{ matrix.target }}/release/rws.exe" "$name/"
-            7z a "$name.zip" "$name" >/dev/null
-            archive="$name.zip"
-          else
-            cp "target/${{ matrix.target }}/release/rws" "$name/"
-            tar czf "$name.tar.gz" "$name"
-            archive="$name.tar.gz"
-          fi
-          if command -v sha256sum >/dev/null; then
-            sha256sum "$archive" > "$archive.sha256"
-          else
-            shasum -a 256 "$archive" > "$archive.sha256"
-          fi
+          cp "target/${{ matrix.target }}/release/rws.exe" "$name/"
+          7z a "$name.zip" "$name" >/dev/null
+          archive="$name.zip"
+          sha256sum "$archive" > "$archive.sha256"
           echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
 
       - name: Smoke test
@@ -319,6 +329,20 @@ jobs:
         with:
           name: docker-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/rws
+
+  reproduce:
+    # Rebuild the published x86_64 Linux archive on a fresh runner, in another
+    # directory, from the BUILDINFO inside it, and require identical bytes.
+    needs: binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Rebuild and compare, bit for bit
+        run: ci/reproduce_release.sh "$TAG" x86_64-unknown-linux-musl
 
   docker:
     needs: [release, binaries]
@@ -578,8 +602,29 @@ jobs:
           fi
           helm lint --strict helm/rws
           helm package helm/rws --version "$TAG" --app-version "$TAG" -d dist
-          helm push "dist/rws-$TAG.tgz" "$repo"
+          helm push "dist/rws-$TAG.tgz" "$repo" 2>&1 | tee push.log
+          digest=$(sed -n 's/^Digest: //p' push.log)
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
           helm show chart "$repo/rws" --version "$TAG"
+      # The chart is an OCI artifact like the image: signed keyless with
+      # cosign and attested, so `cosign verify` and `gh attestation verify`
+      # work on it the same way.
+      - uses: sigstore/cosign-installer@v3
+        if: env.DIGEST != ''
+      - name: Sign the chart
+        if: env.DIGEST != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/rws@$DIGEST"
+      - name: Attest chart provenance
+        if: env.DIGEST != ''
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/charts/rws
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
 
   homebrew:
     # The formula follows the highest version only.

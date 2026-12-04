@@ -86,6 +86,38 @@ cosign verify ghcr.io/bohdaq/rws:18.0.0 \
 cargo audit bin ./rws
 ```
 
+The attestations are [SLSA v1 build provenance](https://slsa.dev/spec/v1.0/provenance):
+which workflow built the artifact, from which commit, on which runner.
+`gh attestation verify … --format json` prints it.
+
+**The Helm chart** (from 18.41.0) is signed and attested the same way as
+the image:
+
+```bash
+cosign verify ghcr.io/bohdaq/charts/rws:18.41.0 \
+  --certificate-identity-regexp 'https://github.com/bohdaq/rust-web-server/.github/workflows/release.yml@.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/bohdaq/charts/rws:18.41.0 --repo bohdaq/rust-web-server
+```
+
+**Reproducible builds.** From 18.41.0 the Linux archives are reproducible:
+built from the same commit with the same toolchain, they come out
+identical, byte for byte, whoever builds them and wherever. Each archive
+carries a `BUILDINFO` (commit, features, rustc and cargo-auditable versions,
+`SOURCE_DATE_EPOCH`), and one script rebuilds a release from it and
+compares:
+
+```bash
+git clone https://github.com/bohdaq/rust-web-server && cd rust-web-server
+ci/reproduce_release.sh 18.41.0 x86_64-unknown-linux-musl   # needs rustup and musl-tools
+```
+
+The release workflow runs the same check on a fresh runner for every
+release, and CI builds the archive twice in different directories on every
+change to the dependencies or the build. The project's
+[OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/bohdaq/rust-web-server)
+is updated weekly.
+
 Each release also has a CycloneDX SBOM (`rws-<version>.cdx.json`) of the
 binary's dependency tree. CI checks every change with `cargo audit` and
 `cargo deny` (advisories; permissive licenses only; crates.io sources only —

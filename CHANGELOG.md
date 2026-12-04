@@ -53,6 +53,28 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   (to the next major version, and at least six months — twelve when an LTS
   line is involved).
 
+- **Supply chain** (#103):
+  - **Reproducible release builds.** `ci/release_build.sh` builds every
+    Linux and macOS archive with paths rewritten (`--remap-path-prefix`,
+    `-ffile-prefix-map`), cargo-auditable run from a fixed path (Cargo
+    hashes the rustc wrapper's path into symbol names), `SOURCE_DATE_EPOCH`
+    from the commit, and a
+    sorted, fixed-owner, fixed-time tar and gzip, and puts a `BUILDINFO`
+    (commit, features, rustc and cargo-auditable versions — the latter now
+    pinned) in the archive.
+    The release workflow's `reproduce` job rebuilds the x86_64 Linux
+    archive on a fresh runner and requires identical bytes;
+    `ci/reproduce_release.sh <version>` does the same for anyone. The
+    Reproducible builds workflow builds it twice, in different directories
+    with separate `CARGO_HOME`s and target directories, on dependency and
+    build changes, every push to main and weekly.
+  - **The Helm chart is signed** with cosign (keyless, like the image) and
+    gets a build-provenance attestation pushed to the registry.
+  - **OpenSSF Scorecard**: a weekly workflow (actions pinned by commit)
+    publishing to scorecard.dev and code scanning; a README badge.
+  - Release artifacts' attestations are SLSA v1 provenance; the docs show
+    how to verify each.
+
 ### Changed
 
 - **`PORT` is the listening port when `RWS_CONFIG_PORT` isn't set** (#100):
