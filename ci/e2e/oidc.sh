@@ -178,10 +178,10 @@ admin_login() { # <user> <password> <jar> → the callback's status line
   [[ "$callback" == "http://127.0.0.1:18504/admin/auth/callback?"* ]] || fail "Keycloak didn't redirect back to the admin listener: $callback"
   curl -s -c "$jar" -b "$jar" -o /dev/null -w '%{http_code} %{redirect_url}' "$callback"
 }
-[ "$(curl -s http://127.0.0.1:18504/admin/api/v1/auth)" = '{"token":true,"oidc":true}' ] || fail "the login page doesn't learn about OIDC"
+[ "$(curl -s http://127.0.0.1:18504/admin/api/v1/auth)" = '{"token":true,"oidc":true,"ldap":false}' ] || fail "the login page doesn't learn about OIDC"
 got=$(admin_login ann ann-pass admin-ann.jar)
 [ "$got" = "302 http://127.0.0.1:18504/admin/" ] || fail "admin sign-in: $got"
-[ "$(curl -s -b admin-ann.jar http://127.0.0.1:18504/admin/api/v1/whoami)" = '{"user":"ann@example.com","role":"operator","via":"oidc"}' ] || fail "whoami: $(curl -s -b admin-ann.jar http://127.0.0.1:18504/admin/api/v1/whoami)"
+[ "$(curl -s -b admin-ann.jar http://127.0.0.1:18504/admin/api/v1/whoami)" = '{"user":"ann@example.com","role":"operator","grants":"operator","scoped":false,"hosts":[],"via":"oidc"}' ] || fail "whoami: $(curl -s -b admin-ann.jar http://127.0.0.1:18504/admin/api/v1/whoami)"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b admin-ann.jar -X PUT -d '{"active":false}' http://127.0.0.1:18504/admin/api/v1/maintenance)" = 403 ] || fail "a cookie-signed change without X-Rws-Admin was accepted"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b admin-ann.jar -H 'X-Rws-Admin: 1' -X PUT -d '{"active":false}' http://127.0.0.1:18504/admin/api/v1/maintenance)" = 200 ] || fail "ann (operator) couldn't change maintenance"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b admin-ann.jar -H 'X-Rws-Admin: 1' -X POST -d '{"tuple":"doc:1#viewer@user:x"}' http://127.0.0.1:18504/admin/api/v1/authz/tuples)" = 403 ] || fail "an operator changed authorization tuples"
