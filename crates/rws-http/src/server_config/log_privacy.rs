@@ -1,4 +1,4 @@
-//! What the access log may say about a client (18.33.0, #102): IP
+//! What the access log may say about a client (18.28.0, #102): IP
 //! anonymisation, header redaction and query-string redaction.
 //!
 //! All off by default, and then the access log is byte for byte what it was:

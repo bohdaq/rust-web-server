@@ -76,7 +76,7 @@ allow_all = "yes"
     }
 }
 
-/// 18.33.0: the security-logging settings.
+/// 18.28.0: the security-logging settings.
 #[test]
 fn log_privacy_and_syslog_settings_are_checked() {
     let good = check_str("access_log_anonymize_ip = \"truncate\"\naccess_log_syslog = \"udp://127.0.0.1:514\"\naccess_log_syslog_facility = \"local3\"\nlog_redact_query = [\"token\", \"api_key\"]\nlog_redact_headers = [\"x-api-key\"]\n");

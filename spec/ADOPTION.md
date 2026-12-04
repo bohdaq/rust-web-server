@@ -1,4 +1,4 @@
-# Adoption: developers and enterprises (18.32–18.33)
+# Adoption: developers and enterprises (18.41–18.42)
 
 What rws still needs for adoption by individual developers / startups and by
 enterprises, beyond the framework work in
@@ -62,7 +62,7 @@ These are the owner's to decide; listed so they are not lost.
 
 ## Releases
 
-### 18.32.0 — Developer adoption
+### 18.41.0 — Developer adoption
 
 - **#96 docs.rs and feature presets** — `[package.metadata.docs.rs]
   all-features = true` (with `doc_cfg` labels); presets such as `web`, `api`,
@@ -79,7 +79,7 @@ These are the owner's to decide; listed so they are not lost.
 Done when: docs.rs shows every feature's items; the quick start and each
 recipe's Dockerfile build in CI.
 
-### 18.33.0 — Enterprise readiness
+### 18.42.0 — Enterprise readiness
 
 - **#102 Logs for security monitoring** — OTLP logs, syslog/CEF, IP
   anonymisation and header redaction, hash-chained audit log.
@@ -92,4 +92,4 @@ recipe's Dockerfile build in CI.
 - **#107 Observability recipes** — Datadog, Splunk, Elastic, New Relic.
 
 Done when: an OTLP collector receives logs in `ci/e2e/otlp.sh`; a release
-build reproduces bit for bit; the compatibility e2e passes for 18.31 → 18.33.
+build reproduces bit for bit; the compatibility e2e passes from the previous release to this one.

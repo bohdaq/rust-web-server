@@ -33,7 +33,7 @@ impl Log {
     /// A multi-line debugging dump of a request and its response, headers
     /// included — the values of `Authorization`, `Proxy-Authorization`,
     /// `Cookie`, `Set-Cookie` and of `RWS_CONFIG_LOG_REDACT_HEADERS` shown as
-    /// `REDACTED` (since 18.33.0).
+    /// `REDACTED` (since 18.28.0).
     pub fn request_response(request: &Request, response: &Response, peer_addr: &SocketAddr) -> String {
         let config = crate::server_config::ServerConfig::current();
         let shown = |header: &crate::header::Header| -> String {

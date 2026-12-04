@@ -1,4 +1,4 @@
-//! OTLP logs export (18.33.0, #102): every access-log record pushed to an
+//! OTLP logs export (18.28.0, #102): every access-log record pushed to an
 //! OpenTelemetry collector over OTLP/HTTP (JSON, `/v1/logs`), with the
 //! request's trace and span ids when it had a server span.
 //!

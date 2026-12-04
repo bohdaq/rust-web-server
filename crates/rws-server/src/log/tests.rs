@@ -389,7 +389,7 @@ mod access_log_file {
     }
 }
 
-// ── 18.33.0: IP anonymisation, header and query redaction ────────────────────
+// ── 18.28.0: IP anonymisation, header and query redaction ────────────────────
 
 mod privacy {
     use super::{make_request, ok_response_with_body};

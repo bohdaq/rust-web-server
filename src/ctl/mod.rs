@@ -16,7 +16,7 @@
 //! rws ctl traffic [--week | --month | --hours N] [--host example.com]
 //! rws ctl whoami                         # the token's user and role (18.22.0)
 //! rws ctl audit [-n 50]                  # recent changes: who, what, when (18.22.0)
-//! rws ctl audit --verify [FILE]          # the audit log's hash chain; exit 1 if broken (18.33.0)
+//! rws ctl audit --verify [FILE]          # the audit log's hash chain; exit 1 if broken (18.28.0)
 //! ```
 //!
 //! The binary run as `rwsctl` (the packages install that symlink) acts as

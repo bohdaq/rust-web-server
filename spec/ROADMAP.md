@@ -285,68 +285,72 @@ Rws as a Rails/Spring-class framework built agent-first: the app explains itself
 
 **Done when:** every generator's output compiles and passes its generated test in CI, for each starter.
 
-## 18.30.0 — Data
+## 18.30.0 — Data (released 2026-11-04, part 2 in 18.31.0)
 
 - **#90** **ORM** — generic/UUID keys, timestamps, eager `with()`, many-to-many, scopes, soft delete, optimistic locking, seeds, read replicas, schema dump as JSON.
 - **#91** **`rws db migrate|rollback|status|seed`**.
 
-*Part 1 released in 18.30.0 (2026-11-04), with `spa_fallback_routes` (SPA fallback per path prefix): `i32`/`String`/`Uuid` keys, `#[timestamps]`, `#[soft_delete]`, `#[version]` (optimistic locking), SQL seeds (`DbPool::seed`), `rws db` (#91), and the CI job `model-databases` running the model, `TestDb` and `rws db` tests on SQLite, PostgreSQL 16 and MySQL 8.4. Part 2 released in 18.31.0 (2026-11-05): eager `with()` (`Relation`, `Loaded`), many-to-many (`BelongsToMany`), scopes (`QueryBuilder::scope`, `where_in`), Rust seeders (`Seeders`, `DbPool::seed_with`, `db_cli::run_with_seeders`), read replicas (`DbPool::with_replicas`, `RWS_DB_REPLICA_URLS`), the schema as JSON (`DbPool::schema`, `rws db schema --json`, the dev MCP `db_schema`), `rws gen model --timestamps --soft-delete`; their tests run in `model-databases` too. Nested eager loading (`with_nested`, `Loaded::related_loaded`) on branch `framework-18-31` (2026-11-10).*
+*Part 1 released in 18.30.0 (2026-11-04), with `spa_fallback_routes` (SPA fallback per path prefix): `i32`/`String`/`Uuid` keys, `#[timestamps]`, `#[soft_delete]`, `#[version]` (optimistic locking), SQL seeds (`DbPool::seed`), `rws db` (#91), and the CI job `model-databases` running the model, `TestDb` and `rws db` tests on SQLite, PostgreSQL 16 and MySQL 8.4. Part 2 released in 18.31.0 (2026-11-05): eager `with()` (`Relation`, `Loaded`), many-to-many (`BelongsToMany`), scopes (`QueryBuilder::scope`, `where_in`), Rust seeders (`Seeders`, `DbPool::seed_with`, `db_cli::run_with_seeders`), read replicas (`DbPool::with_replicas`, `RWS_DB_REPLICA_URLS`), the schema as JSON (`DbPool::schema`, `rws db schema --json`, the dev MCP `db_schema`), `rws gen model --timestamps --soft-delete`; their tests run in `model-databases` too. Nested eager loading (`with_nested`, `Loaded::related_loaded`) released in 18.35.0 (2026-11-10).*
 
 **Done when:** SQLite, PostgreSQL and MySQL pass the new model tests in CI.
 
-## 18.31.0 — App building blocks
+## 18.35.0 — Framework and Kubernetes (released 2026-11-10)
 
-- **#92** ✅ *branch `framework-18-31` (2026-11-10): `auth_flows::AuthFlows` middleware (JSON + forms, built-in pages or Tera), signed stateless sessions and links, `UserStore` (`MemoryUserStore`, `DbUserStore`), `CurrentUser`, guards.* **Auth flows** — sign-up, login, password reset, email confirmation (JSON and Tera).
-- **#93** ✅ *branch `framework-18-31` (2026-11-10): `EnqueueOptions` (run_at, queues, priority, unique), dead-letter API, cross-replica `schedule` (CAS on `rws_job_schedules`), `Mail`/attachments/`Deliver`/`TestMailbox`, `deliver_later` + `Mail::enqueue`, `EmailBuilder::render`, `MailPreviews`, `events::EventBus` (→ MCP notify, → channels); the persistent queue fixed for PostgreSQL/MySQL.* **Jobs, mail and events** — `run_at`, queues, unique jobs, dead-letter, persistent cron across replicas; templated mail, previews, `deliver_later`; a typed `EventBus`.
-- **#94** ✅ *branch `framework-18-31` (2026-11-10): `group` (guards, per-group middleware on `AppWithState`; nested), `resource`, named routes + `router::url_for`, `flash` (`Redirect`, `Flash`, `FlashLayer`), template helpers (`url_for`, `vite`, `vite_asset`, `page_context`), `vite::Vite`, `channels::Hub`, `attachment::Attachment`; `Form<T>` already shipped in 18.28. No separate `nest`: groups nest.* **Web layer** — `resource()` routing, `nest`/`group`, route guards, `Form<T>`, flash messages, view helpers, Vite manifest helper, channels over WebSocket/SSE, attachments on models.
-- **#95** ✅ *branch `framework-18-31` (2026-11-10): `RwsEnv::shows_error_details`/`reloads_templates` (dev template reload), `error_pages::ErrorPages`, `cache::ValueCache::fetch_or`, `di::Lifecycle` + `Container::start/stop`; problem+json was already the default (18.17).* **Defaults** — `RWS_ENV` profiles, problem+json by default, a dev error page, a `fetch_or` cache, DI lifecycle hooks.
+Three themes, planned as 18.31.0 and 18.35.0, shipped together.
+
+### App building blocks
+
+- **#92** ✅ *released in 18.35.0 (2026-11-10): `auth_flows::AuthFlows` middleware (JSON + forms, built-in pages or Tera), signed stateless sessions and links, `UserStore` (`MemoryUserStore`, `DbUserStore`), `CurrentUser`, guards.* **Auth flows** — sign-up, login, password reset, email confirmation (JSON and Tera).
+- **#93** ✅ *released in 18.35.0 (2026-11-10): `EnqueueOptions` (run_at, queues, priority, unique), dead-letter API, cross-replica `schedule` (CAS on `rws_job_schedules`), `Mail`/attachments/`Deliver`/`TestMailbox`, `deliver_later` + `Mail::enqueue`, `EmailBuilder::render`, `MailPreviews`, `events::EventBus` (→ MCP notify, → channels); the persistent queue fixed for PostgreSQL/MySQL.* **Jobs, mail and events** — `run_at`, queues, unique jobs, dead-letter, persistent cron across replicas; templated mail, previews, `deliver_later`; a typed `EventBus`.
+- **#94** ✅ *released in 18.35.0 (2026-11-10): `group` (guards, per-group middleware on `AppWithState`; nested), `resource`, named routes + `router::url_for`, `flash` (`Redirect`, `Flash`, `FlashLayer`), template helpers (`url_for`, `vite`, `vite_asset`, `page_context`), `vite::Vite`, `channels::Hub`, `attachment::Attachment`; `Form<T>` already shipped in 18.28. No separate `nest`: groups nest.* **Web layer** — `resource()` routing, `nest`/`group`, route guards, `Form<T>`, flash messages, view helpers, Vite manifest helper, channels over WebSocket/SSE, attachments on models.
+- **#95** ✅ *released in 18.35.0 (2026-11-10): `RwsEnv::shows_error_details`/`reloads_templates` (dev template reload), `error_pages::ErrorPages`, `cache::ValueCache::fetch_or`, `di::Lifecycle` + `Container::start/stop`; problem+json was already the default (18.17).* **Defaults** — `RWS_ENV` profiles, problem+json by default, a dev error page, a `fetch_or` cache, DI lifecycle hooks.
 
 **Done when:** `starters/fullstack` uses the auth flows, a job, a mail and the web layer, and passes in CI.
 
-## 18.32.0 — Developer adoption
+### Framework completeness
+
+What a Rails/Django-class framework has beyond the app building blocks (asked for 2026-11-09).
+
+- **#108** ✅ *released in 18.35.0 (2026-11-10)* **Migrations from models** — `rws gen migration <name> --from-models`: diff the `#[derive(Model)]` structs against the live schema (`DbPool::schema`), write `CREATE TABLE` / `ADD COLUMN` only; drops, renames and type changes are notes, never generated.
+- **#109** ✅ *released in 18.35.0 (2026-11-10): `model_admin::ModelAdmin` middleware, tested on SQLite/PostgreSQL/MySQL; the fullstack starter mounts it with `ADMIN_EMAILS`.* **Model admin** — CRUD pages over registered models (`Repository` + `DbPool::schema`), behind a guard; a distinct name from the proxy's admin UI.
+
+**Done when:** both have docs, tests on SQLite/PostgreSQL/MySQL, and a starter uses them.
+
+### Kubernetes framework
+
+Plan, decisions and status: [K8S_FRAMEWORK.md](K8S_FRAMEWORK.md) (2026-11-10).
+
+- **#110** ✅ *released in 18.35.0* **Health checks and graceful drain** — `health` checks behind `/livez`, `/readyz`, `/startupz`; handlers in flight finish on shutdown.
+- **#111** ✅ *released in 18.35.0* **The Kubernetes API from apps** — `ConfigWatch`, `k8s://` secrets, EndpointSlice discovery, `LeaderElector`.
+- **#112** ✅ *released in 18.35.0* **Operators** — controllers, webhooks, CRD/RBAC manifests, tests against a real API server (CI on kind).
+- **#113** ✅ *released in 18.35.0* **`rws gen deploy`**.
+- **#114** ✅ *released in 18.35.0* **Operator starter and an in-cluster webhook e2e** — `starters/operator`, `ci/e2e/operator.sh` (kind in CI); the gateway controller on `LeaderElector`.
+
+**Done when:** the `kubernetes` CI job passes on kind.
+
+## 18.41.0 — Developer adoption
 
 Plan and gap review for developers and enterprises: [ADOPTION.md](ADOPTION.md) (2026-11-04).
 
 - **#96** ✅ *released in 18.32.0 (presets `web`, `api`, `proxy`, `full`; docs.rs with every feature's items, labelled).* **docs.rs and feature presets** — every feature's items on docs.rs; presets (`web`, `api`, `proxy`, `full`) with compile times.
 - **#97** ✅ *Unreleased: `getting-started/library-quick-start.md`, built step by step by `ci/e2e/doc_walkthrough.py` in CI, linked from the front page.* **Library quick start** — `cargo add` → route → database → template → test, run by CI.
 - **#98** ✅ *Unreleased: `reference/migrating-from-axum.md`, `migrating-from-actix.md` (ports built and run by `ci/e2e/doc_walkthrough.py`), `migrating-from-nginx-caddy.md` (every config checked by a test).* **Migration guides** — from axum and actix; nginx / Caddy config to `rws.config.toml`.
-- **#99** **README for two audiences** — library first, server second.
+- **#99** ✅ *Unreleased: the README leads with building an app (the `web` preset, a typed route as a doctest, the quick start, migration guides and deploy recipes), then the server.* **README for two audiences** — library first, server second.
 - **#100** ✅ *Unreleased: `deployment/platforms.md` — one Dockerfile plus `fly.toml`, `railway.json`, `render.yaml` and the Cloud Run command; the project and image built and run on each platform's port by `ci/e2e/doc_walkthrough.py`; rws listens on `PORT` when `RWS_CONFIG_PORT` is unset.* **Deploy recipes** — Fly.io, Cloud Run, Railway, Render; a Dockerfile template for library apps.
-- **#101** **Deprecation policy** in the support policy.
+- **#101** ✅ *Unreleased: `reference/support-policy.md#deprecations` — scope, announcement (`#[deprecated]`, startup and `rws --check` warnings, changelog), runway (next major and at least 6 months, 12 with LTS), exceptions.* **Deprecation policy** in the support policy.
 
 **Done when:** docs.rs shows every feature's items; the quick start and each recipe's Dockerfile build in CI.
 
-## 18.33.0 — Enterprise readiness
+## 18.42.0 — Enterprise readiness
 
-- **#102** **Logs for security monitoring** — OTLP logs, syslog/CEF, IP anonymisation and header redaction in access logs, a hash-chained audit log. *Implemented 2026-11-04 (Unreleased in CHANGELOG): OTLP logs with trace ids (`ci/e2e/otlp.sh` checks them), RFC 5424 syslog over UDP/TCP/Unix, `truncate`/`hash` IP anonymisation, query and header redaction, the audit log's hash chain with `rws ctl audit --verify`. Left: a CEF line format, syslog over TLS (RFC 5425).*
+- **#102** **Logs for security monitoring** — OTLP logs, syslog/CEF, IP anonymisation and header redaction in access logs, a hash-chained audit log. *Released in 18.28.0: OTLP logs with trace ids (`ci/e2e/otlp.sh` checks them), RFC 5424 syslog over UDP/TCP/Unix, `truncate`/`hash` IP anonymisation, query and header redaction, the audit log's hash chain with `rws ctl audit --verify`. Left: a CEF line format, syslog over TLS (RFC 5425).*
 - **#103** **Supply chain** — OpenSSF Scorecard, reproducible builds, a SLSA statement, a signed Helm chart.
 - **#104** **HA/DR and upgrade runbook** — with an N-1 → N compatibility e2e.
 - **#105** **SCIM and LDAP for admin users**, admin roles scoped per host.
 - **#106** **Module maturity tiers** — production / preview per module, with conformance status, on the docs home.
 - **#107** **Observability recipes** — Datadog, Splunk, Elastic, New Relic.
 
-**Done when:** `ci/e2e/otlp.sh` receives logs; a release build reproduces bit for bit; the compatibility e2e passes for 18.31 → 18.33. Non-code items (second maintainer, independent audit, commercial support) are listed in [ADOPTION.md](ADOPTION.md#outside-the-code).
-
-## 18.35.0 — Framework completeness
-
-What a Rails/Django-class framework has beyond 18.31's building blocks (asked for 2026-11-09).
-
-- **#108** ✅ *branch `framework-18-31` (2026-11-10)* **Migrations from models** — `rws gen migration <name> --from-models`: diff the `#[derive(Model)]` structs against the live schema (`DbPool::schema`), write `CREATE TABLE` / `ADD COLUMN` only; drops, renames and type changes are notes, never generated.
-- **#109** ✅ *branch `framework-18-31` (2026-11-10): `model_admin::ModelAdmin` middleware, tested on SQLite/PostgreSQL/MySQL; the fullstack starter mounts it with `ADMIN_EMAILS`.* **Model admin** — CRUD pages over registered models (`Repository` + `DbPool::schema`), behind a guard; a distinct name from the proxy's admin UI.
-
-**Done when:** both have docs, tests on SQLite/PostgreSQL/MySQL, and a starter uses them.
-
-## 18.35.0 — Kubernetes framework
-
-Plan, decisions and status: [K8S_FRAMEWORK.md](K8S_FRAMEWORK.md) (2026-11-10).
-
-- **#110** ✅ *branch `k8s-framework`* **Health checks and graceful drain** — `health` checks behind `/livez`, `/readyz`, `/startupz`; handlers in flight finish on shutdown.
-- **#111** ✅ *branch `k8s-framework`* **The Kubernetes API from apps** — `ConfigWatch`, `k8s://` secrets, EndpointSlice discovery, `LeaderElector`.
-- **#112** ✅ *branch `k8s-framework`* **Operators** — controllers, webhooks, CRD/RBAC manifests, tests against a real API server (CI on kind).
-- **#113** ✅ *branch `k8s-framework`* **`rws gen deploy`**.
-- **#114** ✅ *branch `k8s-followups`* **Operator starter and an in-cluster webhook e2e** — `starters/operator`, `ci/e2e/operator.sh` (kind in CI); the gateway controller on `LeaderElector`.
-
-**Done when:** the `kubernetes` CI job passes on kind.
+**Done when:** `ci/e2e/otlp.sh` receives logs; a release build reproduces bit for bit; the compatibility e2e passes from the previous release to this one. Non-code items (second maintainer, independent audit, commercial support) are listed in [ADOPTION.md](ADOPTION.md#outside-the-code).
 
 ## 19.0.0 — Breaking changes
 

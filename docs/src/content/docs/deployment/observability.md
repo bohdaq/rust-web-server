@@ -251,7 +251,7 @@ kubectl logs -f deployment/my-rws-app
 
 ### Anonymised addresses and redaction
 
-Since 18.33.0 the access log can leave out what it doesn't need to keep
+Since 18.28.0 the access log can leave out what it doesn't need to keep
 about people. All of it is off by default, and then every line is byte for
 byte what it was; the settings are hot-reloadable.
 
@@ -287,7 +287,7 @@ log_redact_headers          = ["x-api-key"]         # header values → REDACTED
 
 ### Syslog
 
-`access_log_syslog` (since 18.33.0) sends every access-log line to a syslog
+`access_log_syslog` (since 18.28.0) sends every access-log line to a syslog
 server too, besides stdout or the [file](#writing-to-a-file):
 
 ```toml
@@ -314,7 +314,7 @@ front for TLS).
 
 ### OTLP logs
 
-With `OTEL_LOGS_EXPORTER=otlp` (since 18.33.0) every access-log record also
+With `OTEL_LOGS_EXPORTER=otlp` (since 18.28.0) every access-log record also
 goes to an OpenTelemetry collector as an OTLP/HTTP JSON log record
 (`/v1/logs`), next to [metrics](#otlp-metrics-export) and
 [traces](#tracing):

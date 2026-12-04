@@ -6,20 +6,59 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![MSRV: 1.99](https://img.shields.io/badge/rust-1.99%2B-blue.svg)](https://www.rust-lang.org)
 
-**A single-binary web server and reverse proxy, written in Rust.** Automatic HTTPS from Let's Encrypt, HTTP/3, load balancing with health checks, auth and rate limiting — configured in one TOML file, no code required. When you outgrow configuration, the same engine is a Rust library.
+**A Rust web framework and a single-binary web server, on one engine.** Build an app with typed routes, an async ORM, templates, auth, jobs and an MCP server — or run the `rws` binary as a static server and reverse proxy with automatic HTTPS, HTTP/3 and load balancing, configured in one TOML file. Moving between the two doesn't mean switching tools.
 
 **Website:** [rws8.tech](https://rws8.tech/)
+
+---
+
+## Build an app
+
+```bash
+cargo new hello && cd hello
+cargo add rust-web-server --features web
+cargo add tokio --features macros,rt-multi-thread
+```
+
+```rust,no_run
+use rust_web_server::get;
+use rust_web_server::handler::Path;
+use rust_web_server::prelude::*;
+
+#[get("/hello/{name}")]
+async fn hello(Path(name): Path<String>) -> String {
+    format!("Hello, {name}!")
+}
+
+#[tokio::main]
+async fn main() {
+    let app = App::with_async_state(()).route(hello);
+    let (listener, pool) = Server::setup().unwrap();
+    Server::run_tls(listener, pool, app).await;
+}
+```
+
+`cargo run`, then `curl localhost:7878/hello/rws`. With a certificate (`--tls-cert-file`, `--tls-key-file`) the same app serves HTTPS and HTTP/2, and HTTP/3 with `Server::run_quic` beside it.
+
+The `web` preset brings typed extractors (`Path`, `Query`, `Json`, `Form`, `State`), an async ORM with migrations (SQLite, PostgreSQL, MySQL), Tera templates, sessions, CSRF, auth flows, background jobs and mail; one `Middleware` trait covers auth, rate limits, caching, tracing and the reverse proxy itself. Also in the crate: WebSocket, SSE, an MCP server, OpenAPI, OAuth/OIDC/SAML login, object storage and Kubernetes operators.
+
+- **[Library Quick Start](https://rws8.tech/docs/getting-started/library-quick-start/)** — route → database → template → tests in five steps, built by CI exactly as written.
+- **Coming from another framework:** [from axum](https://rws8.tech/docs/reference/migrating-from-axum/) (mount your axum router and port route by route) · [from actix-web](https://rws8.tech/docs/reference/migrating-from-actix/).
+- **Ship it:** [Fly.io, Cloud Run, Railway, Render](https://rws8.tech/docs/deployment/platforms/) — one Dockerfile for any app · [Kubernetes](https://rws8.tech/docs/deployment/kubernetes/).
+- [Feature presets](https://rws8.tech/docs/getting-started/installation/) (`web`, `api`, `proxy`, `full`) · [all features](https://rws8.tech/docs/getting-started/features/) · [building apps](https://rws8.tech/docs/building-apps/overview/) · API on [docs.rs](https://docs.rs/rust-web-server).
+
+## Run the server
+
+No code needed: the same engine as a single binary.
 
 ```bash
 brew install bohdaq/tap/rws          # macOS / Linux — or: cargo binstall rust-web-server
 docker run -p 7878:7878 -v "$PWD:/srv" bohdaq/rws
 ```
 
-Prebuilt binaries for Linux (static, any distro), macOS, and Windows are on [GitHub Releases](https://github.com/bohdaq/rust-web-server/releases/latest).
+Prebuilt binaries for Linux (static, any distro), macOS, and Windows are on [GitHub Releases](https://github.com/bohdaq/rust-web-server/releases/latest). Coming from nginx or Caddy? [Their configuration, mapped to `rws.config.toml`](https://rws8.tech/docs/reference/migrating-from-nginx-caddy/).
 
----
-
-## Serve a folder
+### Serve a folder
 
 ```bash
 cd my-site && rws
@@ -27,7 +66,7 @@ cd my-site && rws
 
 Serves the current directory on `http://localhost:7878` — `index.html`, directory listings, ETags and browser caching (`304` revalidation), gzip, byte ranges (video seeking, resumable downloads), and an optional SPA fallback for client-side routers. `rws --help` lists every option.
 
-## Automatic HTTPS
+### Automatic HTTPS
 
 ```toml
 # rws.config.toml
@@ -41,7 +80,7 @@ email   = "you@example.com"
 
 `rws` gets certificates from Let's Encrypt on first start, serves HTTPS with HTTP/2 and HTTP/3, redirects HTTP to HTTPS, and renews in the background with zero-downtime reloads. Retries until DNS is ready, IPv4 and IPv6, private ACME CAs supported. → [Automatic HTTPS](https://rws8.tech/docs/features/acme/)
 
-## Reverse proxy
+### Reverse proxy
 
 ```toml
 [[upstream]]
@@ -68,52 +107,15 @@ strategy = "least_connections"
 
 Load balancing (round-robin, least-connections, random, IP hash), active health checks, bearer / JWT / basic auth, rate limits, caching, IP allow/deny lists, header and URL rewrites, per-route timeouts and body limits — plus TCP, UDP, WebSocket, and gRPC proxying. Misconfigured auth fails closed. Weighted splits, sticky sessions, retries and circuit breakers are in the config file too; forward auth and service discovery are available from the library. Combine with `[acme]` for HTTPS in front of your apps. → [Config-driven proxy](https://rws8.tech/docs/proxy/config-driven/) · [full config reference](https://rws8.tech/docs/configuration/config-file/)
 
----
-
-## Kubernetes Gateway API
+### Kubernetes Gateway API
 
 Built with the `gateway-api` feature, rws is a [Gateway API](https://gateway-api.sigs.k8s.io) controller and data plane in one binary: HTTPRoute, GRPCRoute, TLSRoute, TCPRoute and UDPRoute, passing the Gateway API v1.7.0 conformance suite in CI (listed upstream at v1.6.3; all five Gateway profiles, every standard-channel extended feature), installed with the Helm chart (`gatewayAPI.enabled=true`). See [Kubernetes Gateway API](https://rws8.tech/docs/deployment/kubernetes-gateway-api/).
-
-## Need custom logic? It's also a Rust library
-
-The server above is the `rust-web-server` crate. Use it directly when you need routes, middleware, or an MCP server in code:
-
-```toml
-# Cargo.toml
-[dependencies]
-rust-web-server = "18"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-```
-
-```rust,no_run
-use rust_web_server::prelude::*;
-
-fn hello(_: &Request, _: &PathParams, _: &ConnectionInfo, _: &()) -> Response {
-    Response::text(STATUS_CODE_REASON_PHRASE.n200_ok, "Hello, world!")
-}
-
-#[tokio::main]
-async fn main() {
-    let app = routes! {
-        App::with_state(()),
-        GET "/hello" => hello,
-    };
-    let (listener, pool) = Server::setup().unwrap();
-    tokio::join!(
-        Server::run_tls(listener, pool, app.clone()),
-        Server::run_quic(app),
-        Server::run_redirect(),
-    );
-}
-```
-
-Routing with path parameters, typed extractors, one `Middleware` trait for everything (auth, rate limiting, caching, tracing, the reverse proxy itself), WebSocket, SSE, an MCP server, an async ORM, background jobs, object storage, a mailer, and OAuth/OIDC/SAML login — [all features](https://rws8.tech/docs/getting-started/features/), [building apps](https://rws8.tech/docs/building-apps/overview/).
 
 ## Why rws
 
 - **One binary, one file.** Static site, HTTPS, reverse proxy, and gateway features in a single executable configured by one `rws.config.toml` — no separate certbot, cron job, or proxy process.
 - **No hyper, no Tower, no Axum.** HTTP/1.1 parsing, routing, middleware, WebSocket, SSE, CORS, range requests, JWT, and the ACME client are implemented in this crate. The HTTP/2 server is rws's own too (checked with h2spec and fuzzing); HTTP/3 uses the widely deployed `quinn`/`h3` crates, and TLS uses `rustls` — no OpenSSL.
-- **Config and code share one engine.** Everything the TOML file does is a type you can use from Rust, so moving from configuration to code doesn't mean switching tools.
+- **Config and code share one engine.** Everything the TOML file does is a type you can use from Rust: start with the binary and add code when you need it, or put the proxy in front of your app with the same middleware.
 - **Tested against the real world.** CI fuzzes every parser that sees untrusted input, checks HTTP/2 conformance with h2spec, and runs the ACME flow end to end against Let's Encrypt's test CA on every push. Report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 - **Fast.** Up to 5× faster than Caddy, and less CPU per request than nginx in every scenario of the published benchmark (results vary by hardware) — see [Performance](#performance).
 - **SemVer.** Breaking changes only in a major version — see the [CHANGELOG](CHANGELOG.md).
@@ -154,11 +156,11 @@ compare servers within a run, not across runs. Reproduce it with
 
 Everything is on **[rws8.tech](https://rws8.tech/)** (source: [`docs/`](docs/src/content/docs/)):
 
-- [Quick start](https://rws8.tech/docs/getting-started/quick-start/) · [Installation and feature flags](https://rws8.tech/docs/getting-started/installation/) · [All features](https://rws8.tech/docs/getting-started/features/)
+- [Library Quick Start](https://rws8.tech/docs/getting-started/library-quick-start/) · [Server quick start](https://rws8.tech/docs/getting-started/quick-start/) · [Installation and feature flags](https://rws8.tech/docs/getting-started/installation/) · [All features](https://rws8.tech/docs/getting-started/features/)
 - [Configuration](https://rws8.tech/docs/configuration/overview/) — environment variables, `rws.config.toml`, CLI flags
 - [Building apps](https://rws8.tech/docs/building-apps/overview/) — routing, state, extractors, middleware, templates, the ORM
 - [Proxy](https://rws8.tech/docs/proxy/overview/) · [MCP server](https://rws8.tech/docs/mcp/overview/) · [Deployment](https://rws8.tech/docs/deployment/docker/)
-- [Architecture](https://rws8.tech/docs/reference/architecture/) · [Troubleshooting](https://rws8.tech/docs/reference/troubleshooting/) · [Migrating to 18.0](https://rws8.tech/docs/reference/migrating-18/)
+- [Architecture](https://rws8.tech/docs/reference/architecture/) · [Troubleshooting](https://rws8.tech/docs/reference/troubleshooting/) · [Migrating to 18.0](https://rws8.tech/docs/reference/migrating-18/) · [Support and deprecation policy](https://rws8.tech/docs/reference/support-policy/)
 - API reference: [docs.rs/rust-web-server](https://docs.rs/rust-web-server) · Changes: [CHANGELOG.md](CHANGELOG.md)
 
 ## Building apps with AI

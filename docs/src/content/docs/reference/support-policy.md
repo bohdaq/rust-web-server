@@ -1,6 +1,6 @@
 ---
 title: Support policy
-description: Which rws releases get fixes and for how long, the long-term-support (LTS) lines, security response targets and how fixes are released.
+description: Which rws releases get fixes and for how long, the long-term-support (LTS) lines, how deprecations work, security response targets and how fixes are released.
 ---
 
 ## Release lines
@@ -25,6 +25,45 @@ LTS lines so far:
 "Critical" means data loss, a crash or hang reachable by clients, a
 regression that stops a documented configuration from working, or a broken
 certificate renewal. New features never go to an LTS line.
+
+## Deprecations
+
+Deprecating something announces that it will go in a future major version;
+until then it keeps working exactly as before. This covers everything a
+user can depend on:
+
+- the Rust API (public items of `rust-web-server` and its workspace crates),
+- settings (`RWS_CONFIG_*` variables, `rws.config.toml` keys and tables,
+  command-line flags),
+- the admin API, the built-in MCP tools, metric and log field names, and
+  documented HTTP behaviour.
+
+**How it's announced.** Every deprecation is listed under **Deprecated** in
+the [changelog](https://github.com/bohdaq/rust-web-server/blob/main/CHANGELOG.md)
+of the release that makes it, with the replacement, and on the next major
+version's migration page. A Rust item gets `#[deprecated(since = "…", note =
+"use …")]`, so the compiler names the replacement; a setting gets a warning
+at startup and from `rws --check`; an admin API endpoint or MCP tool says so
+in its description.
+
+**How long it stays.** A deprecated item, setting or endpoint keeps working
+for the rest of its major version, and is removed no sooner than **six
+months** after the release that deprecated it — **twelve months** when
+that release is (or is older than) a supported LTS line, so an LTS user
+always sees the warning for a whole LTS period before the removal reaches
+them. Removal happens only in a major release.
+
+**What it needs.** Nothing is deprecated without a working replacement in
+the same release, except where the feature itself has to go: a protocol
+or standard rws implements dropped it, or it can't be kept secure.
+
+**Exceptions.** A security fix may change behaviour in a minor or patch
+release when keeping the old behaviour would leave users exposed; it is
+listed under **Security** in the changelog with what to change. Features
+of an outside specification (MCP, ACME, Gateway API) follow that
+specification's own schedule: for example, the MCP features deprecated by
+the 2026-07-28 revision stay until their twelve-month runway ends in July
+2027, and go no earlier than rws 19.0.
 
 ## Security fixes
 

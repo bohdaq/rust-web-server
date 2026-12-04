@@ -63,7 +63,7 @@ curl http://localhost:7878/hello/rws
 Hello, rws!
 ```
 
-Without a certificate `run_tls` serves plain HTTP/1.1 on port 7878; give it `--tls-cert-file` and `--tls-key-file` and the same app answers HTTPS, HTTP/2 and HTTP/3. Requests no route matches fall through to static files in the working directory. Stop the server with Ctrl+C.
+Without a certificate `run_tls` serves plain HTTP/1.1 on port 7878; give it `--tls-cert-file` and `--tls-key-file` and the same app answers HTTPS and HTTP/2 (run `Server::run_quic(app)` beside it for HTTP/3). Requests no route matches fall through to static files in the working directory. Stop the server with Ctrl+C.
 
 ## 3. A database
 

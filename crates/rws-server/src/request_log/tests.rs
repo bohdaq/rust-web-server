@@ -103,7 +103,7 @@ fn full_shard_reuses_the_oldest_entry() {
     assert_eq!("GET", recent[1].method);
 }
 
-/// 18.33.0: `recent_requests` keeps the address the access log would write.
+/// 18.28.0: `recent_requests` keeps the address the access log would write.
 #[test]
 fn log_layer_anonymises_client_addresses_when_the_access_log_does() {
     let _g = crate::test_env::lock();

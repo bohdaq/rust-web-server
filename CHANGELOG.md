@@ -39,6 +39,20 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   command). CI builds the page's project and image as written, and runs the
   image on each platform's port.
 
+- **README for two audiences** (#99): building an app with the library
+  comes first (`cargo add` with the `web` preset, a typed route, links to
+  the Library Quick Start, the migration guides and the deploy recipes),
+  then running the `rws` binary (install, static files, automatic HTTPS,
+  the reverse proxy, Gateway API). Its example is compiled as a doctest.
+- **Deprecation policy** (#101) in the
+  [support policy](https://rws8.tech/reference/support-policy/#deprecations):
+  what a deprecation covers (the Rust API, settings, the admin API, MCP
+  tools, metric and log names, documented behaviour), how it's announced
+  (`#[deprecated]` with the replacement, startup and `rws --check`
+  warnings, the changelog's **Deprecated** section), and how long it stays
+  (to the next major version, and at least six months — twelve when an LTS
+  line is involved).
+
 ### Changed
 
 - **`PORT` is the listening port when `RWS_CONFIG_PORT` isn't set** (#100):
@@ -46,6 +60,13 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   its port in `PORT`. `RWS_CONFIG_PORT`, the config file and `--port` still
   take precedence; a `PORT` that isn't a port number is ignored. Before, an
   app on such a platform had to copy `PORT` into `RWS_CONFIG_PORT`.
+
+### Fixed
+
+- Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
+  log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
+  The Library Quick Start no longer says `run_tls` alone serves HTTP/3
+  (that takes `Server::run_quic` beside it).
 
 ## 18.40.0 — 2026-12-02
 
