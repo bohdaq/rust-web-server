@@ -64,7 +64,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/another/place"
           cp -a first "$RUNNER_TEMP/another/place/second"
-          rm -rf "$RUNNER_TEMP/another/place/second/target" "$RUNNER_TEMP/another/place/second"/rws-*
+          rm -rf "$RUNNER_TEMP/another/place/second/target" "$RUNNER_TEMP/another/place/second"/rws-0.0.0-check-*
           mkdir -p "$RUNNER_TEMP/cargo-home"
           cp -r ~/.cargo/bin "$RUNNER_TEMP/cargo-home/"
           cd "$RUNNER_TEMP/another/place/second"
