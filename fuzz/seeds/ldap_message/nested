@@ -1,0 +1,1 @@
+(|(cn=a*b)(!(memberOf=cn=ops,ou=groups,dc=example,dc=test))(mail=*))
