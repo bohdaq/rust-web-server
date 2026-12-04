@@ -80,7 +80,8 @@ Within a major version, upgrade to the newest minor: read the changelog's
 **Changed** and **Security** entries, run `rws --check` on your
 configuration with the new binary, then replace it (the
 [packages](/deployment/systemd/) and the container images make this one
-step). Staying on an LTS line trades features for fewer changes: patch
+step; with several replicas, one at a time — the
+[upgrade runbook](/deployment/upgrades/)). Staying on an LTS line trades features for fewer changes: patch
 releases on it (`18.20.1`, `18.20.2`) contain only fixes.
 
 ## Verifying what you run

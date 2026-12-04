@@ -250,7 +250,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [acme-pebble, acme-dns01, acme-dns-api, acme-shared, acme-on-demand, h2spec, slow-clients, config-reload, access-log, proxy-policies, mirror, early-hints, dictionary, h3-upstream, authz, mcp-gateway, llm-proxy, admin, admin-ui, wasm-plugins, wasm-shim, systemd, mtls-crl, tls-internal, fastcgi, oidc, ws-upgrade, cluster, waf, fleet, native-histograms, otlp, grpc, proxy-protocol, realtime, openapi, tower, starters, doc-walkthroughs]
+        check: [acme-pebble, acme-dns01, acme-dns-api, acme-shared, acme-on-demand, h2spec, slow-clients, config-reload, access-log, proxy-policies, upgrade, mirror, early-hints, dictionary, h3-upstream, authz, mcp-gateway, llm-proxy, admin, admin-ui, wasm-plugins, wasm-shim, systemd, mtls-crl, tls-internal, fastcgi, oidc, ws-upgrade, cluster, waf, fleet, native-histograms, otlp, grpc, proxy-protocol, realtime, openapi, tower, starters, doc-walkthroughs]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -346,6 +346,17 @@ jobs:
       - name: Upstream weights, stickiness, retries, circuit breaker, metrics
         if: matrix.check == 'proxy-policies'
         run: ci/e2e/proxy_policies.sh target/debug/rws
+      - name: Upgrade from the latest release and roll back (mixed versions, drain, shared state)
+        if: matrix.check == 'upgrade'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)
+          mkdir -p "$RUNNER_TEMP/prev"
+          gh release download "$tag" --repo ${{ github.repository }} \
+            --pattern "rws-$tag-x86_64-unknown-linux-musl.tar.gz" --dir "$RUNNER_TEMP/prev"
+          tar -xzf "$RUNNER_TEMP/prev/rws-$tag-x86_64-unknown-linux-musl.tar.gz" -C "$RUNNER_TEMP/prev"
+          ci/e2e/upgrade.sh "$RUNNER_TEMP/prev/rws-$tag-x86_64-unknown-linux-musl/rws" target/debug/rws
       - name: Request mirroring from the config file (copies, share, slow and down mirrors)
         if: matrix.check == 'mirror'
         run: ci/e2e/mirror.sh target/debug/rws
