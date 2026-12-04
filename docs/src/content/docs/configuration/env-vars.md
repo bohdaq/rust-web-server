@@ -171,7 +171,7 @@ don't use them.
 | `RWS_CONFIG_ADMIN_LISTEN` | (off) | `host:port` | Listen address of the [admin API](/deployment/admin/) (since 18.10.0). Read at startup. |
 | `RWS_CONFIG_ADMIN_TOKEN_ENV` | `RWS_ADMIN_TOKEN` | variable name | The environment variable holding the admin bearer token. Unset or empty: the admin listener doesn't start. |
 | `RWS_CONFIG_ADMIN_ALLOWED_ORIGINS` | (none) | comma list of origins | Browser origins allowed to call the admin API besides its own. |
-| `RWS_CONFIG_ADMIN_USERS` | (none) | comma list | More admin users, `name:ENV_VAR:role` each (role `viewer`, `operator` or `admin`; since 18.22.0). See [users and roles](/deployment/admin/#users-roles-and-the-audit-log). |
+| `RWS_CONFIG_ADMIN_USERS` | (none) | comma list | More admin users, `name:ENV_VAR:role` each (role `viewer`, `operator` or `admin`; since 18.22.0; scoped to hosts with `role@host|host`, since 18.41.0). See [users and roles](/deployment/admin/#users-roles-and-the-audit-log). |
 | `RWS_CONFIG_FLEET_SOURCE` | (off) | URL | Where to pull the config from: `https://…`, `s3://bucket/key`, `git+<url>#<branch>:<path>`; `{node}` is the node name (since 18.23.0). See [Fleet config](/deployment/fleet/). |
 | `RWS_CONFIG_FLEET_PUBLIC_KEY` | (none) | base64 or path | The Ed25519 public key configs are signed with (`rws fleet keygen`). |
 | `RWS_CONFIG_FLEET_INTERVAL_SECS` | `30` | seconds | How often to check the source (at least 5). |
@@ -191,8 +191,22 @@ don't use them.
 | `RWS_CONFIG_ADMIN_OIDC_CLIENT_ID` | (none) | string | The OIDC client id. |
 | `RWS_CONFIG_ADMIN_OIDC_CLIENT_SECRET_ENV` | (none) | variable name | The variable holding the client secret. |
 | `RWS_CONFIG_ADMIN_OIDC_COOKIE_SECRET_ENV` | (random per start) | variable name | The variable holding the session-cookie key (≥ 32 characters). |
-| `RWS_CONFIG_ADMIN_OIDC_ROLES` | (none) | comma list | `group=role` (a group, an email or `*`) for signed-in users. |
+| `RWS_CONFIG_ADMIN_OIDC_ROLES` | (none) | comma list | `group=role` (a group, an email or `*`) for signed-in users; a role may be scoped to hosts, `operator@shop.example.com` (since 18.41.0). |
 | `RWS_CONFIG_ADMIN_OIDC_ROLE_CLAIM` | `groups` | claim name | The ID-token claim holding the user's groups. |
+| `RWS_CONFIG_ADMIN_LDAP_URL` | (off) | URLs | `ldaps://` or `ldap://` directory servers for signing in to the admin UI, tried in order, space-separated (since 18.41.0). See [LDAP and Active Directory](/deployment/admin/#ldap-and-active-directory). |
+| `RWS_CONFIG_ADMIN_LDAP_CA_FILE` | system roots | path | PEM CA certificates trusted for `ldaps://` (a private CA). |
+| `RWS_CONFIG_ADMIN_LDAP_BIND_DN` | (anonymous search) | DN | The service account that searches for users. |
+| `RWS_CONFIG_ADMIN_LDAP_BIND_PASSWORD_ENV` | (none) | variable name | The variable holding that account's password. |
+| `RWS_CONFIG_ADMIN_LDAP_USER_BASE` | (required) | DN | Where to search for users. |
+| `RWS_CONFIG_ADMIN_LDAP_USER_FILTER` | `(uid={username})` | LDAP filter | How to find a user; `{username}` is the name typed, escaped (Active Directory: `(sAMAccountName={username})`). |
+| `RWS_CONFIG_ADMIN_LDAP_GROUP_ATTRIBUTE` | `memberOf` | attribute | The user attribute listing their groups. |
+| `RWS_CONFIG_ADMIN_LDAP_GROUP_BASE` | (none) | DN | Also search here for groups the user is a member of. |
+| `RWS_CONFIG_ADMIN_LDAP_GROUP_FILTER` | `(\|(member={dn})(uniqueMember={dn}))` | LDAP filter | That group search; `{dn}` is the user's DN. |
+| `RWS_CONFIG_ADMIN_LDAP_ROLES` | (required) | comma list | `group=role` for LDAP users; a group is its CN or full DN, a role may be scoped (`operator@shop.example.com`). |
+| `RWS_CONFIG_ADMIN_SESSION_SECRET_ENV` | (random per start) | variable name | The variable holding the LDAP session-cookie key (≥ 32 characters). |
+| `RWS_CONFIG_ADMIN_SCIM_TOKEN_ENV` | (off) | variable name | The variable holding the bearer token an identity provider uses for SCIM provisioning at `/admin/scim/v2` (≥ 32 characters; since 18.41.0). See [SCIM provisioning](/deployment/admin/#scim-provisioning). |
+| `RWS_CONFIG_ADMIN_SCIM_STORE` | (memory only) | path | JSON file keeping provisioned users and groups across restarts. |
+| `RWS_CONFIG_ADMIN_SCIM_ROLES` | (sign-in's own map) | comma list | `group=role` over SCIM group display names. |
 
 ## Logging
 

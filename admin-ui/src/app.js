@@ -228,6 +228,8 @@ export class RwsAdmin extends LitElement {
     authed: { state: true },
     view: { state: true },
     loginError: { state: true },
+    sso: { state: true },
+    ldap: { state: true },
     data: { state: true },
     error: { state: true },
     samples: { state: true },
@@ -314,7 +316,10 @@ export class RwsAdmin extends LitElement {
     addEventListener("beforeunload", this.onLeave);
     // A token in this tab, or an OIDC sign-in cookie: try either.
     this.check({ quiet: !token() });
-    api("/auth").then((m) => (this.sso = Boolean(m?.oidc))).catch(() => {});
+    api("/auth").then((m) => {
+      this.sso = Boolean(m?.oidc);
+      this.ldap = Boolean(m?.ldap);
+    }).catch(() => {});
   }
 
   disconnectedCallback() {
@@ -411,8 +416,36 @@ export class RwsAdmin extends LitElement {
     this.check();
   }
 
+  /** Sign in with a directory user name and password: the server sets a cookie. */
+  async ldapLogin(event) {
+    event.preventDefault();
+    const username = (this.querySelector("#ldap-user")?.value ?? "").trim();
+    const password = this.querySelector("#ldap-password")?.value ?? "";
+    if (!username || !password) {
+      this.loginError = "Enter your user name and password.";
+      return;
+    }
+    try {
+      const response = await fetch("/admin/auth/ldap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Rws-Admin": "1" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        this.loginError = body.error ?? `Sign-in failed (${response.status})`;
+        return;
+      }
+      setToken("");
+      this.check();
+    } catch (e) {
+      this.loginError = `The admin API didn't answer: ${e.message}`;
+    }
+  }
+
   logout() {
     const viaSso = this.me?.via === "oidc";
+    if (this.me?.via === "ldap") fetch("/admin/auth/ldap/logout", { method: "POST", headers: { "X-Rws-Admin": "1" } }).catch(() => {});
     setToken("");
     this.stop();
     this.authed = false;
@@ -1125,7 +1158,7 @@ export class RwsAdmin extends LitElement {
         </div>`)}
       </nav>
       ${this.me ? html`<div class="side-foot">
-        <span class="who" title="Signed in ${this.me.via === "oidc" ? "with single sign-on" : "with a token"}">${this.me.user} · ${this.me.role}</span>
+        <span class="who" title="Signed in ${this.me.via === "oidc" ? "with single sign-on" : this.me.via === "ldap" ? "with the directory" : "with a token"}${this.me.scoped ? ` for ${this.me.hosts.join(", ")}` : ""}">${this.me.user} · ${this.me.grants ?? this.me.role}</span>
         <button class="btn btn-quiet" @click=${() => this.logout()}><span class="icon">${icon("sign-out")}</span>Sign out</button>
       </div>` : nothing}
     </aside>`;
@@ -1238,6 +1271,13 @@ export class RwsAdmin extends LitElement {
           <div class="login-brand">${brandMark}<span>rws admin</span></div>
           <h1 id="login-title">Sign in</h1>
           ${this.sso ? html`<lit-material-button href="/admin/auth/login" style="width: 100%">Sign in with single sign-on</lit-material-button>
+            <p class="login-or">or ${this.ldap ? "with your directory account" : "with a token"}</p>` : nothing}
+          ${this.ldap ? html`<form @submit=${(e) => this.ldapLogin(e)} novalidate>
+              <lit-material-text-field id="ldap-user" variant="outlined" label="User name" autocomplete="username" required></lit-material-text-field>
+              <lit-material-text-field id="ldap-password" variant="outlined" label="Password" type="password" autocomplete="current-password" required
+                ?error=${Boolean(this.loginError)} error-text=${this.loginError ?? ""}></lit-material-text-field>
+              <lit-material-button type="submit">Sign in</lit-material-button>
+            </form>
             <p class="login-or">or with a token</p>` : nothing}
           <p>Paste an admin token: the value of <code>RWS_ADMIN_TOKEN</code> (or the variable your <code>[admin] token_env</code> names), or your own from <code>[admin] users</code>. It stays in this tab only.</p>
           <form @submit=${(e) => this.login(e)} novalidate>
@@ -1822,7 +1862,7 @@ export class RwsAdmin extends LitElement {
               <thead><tr><th>When</th><th>Who</th><th>Change</th><th>Details</th><th>Result</th><th>From</th></tr></thead>
               <tbody>${entries.map((e) => html`<tr>
                 <td class="dim" style="white-space: nowrap">${new Date(e.at * 1000).toLocaleString()}</td>
-                <td>${e.user} <span class="meta">${e.role}${e.via === "oidc" ? " · SSO" : e.via === "mcp" ? " · MCP" : ""}</span></td>
+                <td>${e.user} <span class="meta">${e.role}${e.via === "oidc" ? " · SSO" : e.via === "ldap" ? " · LDAP" : e.via === "scim" ? " · SCIM" : e.via === "mcp" ? " · MCP" : ""}</span></td>
                 <td class="mono">${e.method === "TOOL" ? "tool" : e.method} ${e.path.replace("/admin/api/v1", "")}</td>
                 <td class="mono">${e.detail ? html`<lit-material-truncate style="max-width: min(40ch, 30vw)" .value=${e.detail}></lit-material-truncate>` : nothing}</td>
                 <td>${result(e)}</td>

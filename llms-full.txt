@@ -2277,7 +2277,7 @@ don't use them.
 | `RWS_CONFIG_ADMIN_LISTEN` | (off) | `host:port` | Listen address of the [admin API](/deployment/admin/) (since 18.10.0). Read at startup. |
 | `RWS_CONFIG_ADMIN_TOKEN_ENV` | `RWS_ADMIN_TOKEN` | variable name | The environment variable holding the admin bearer token. Unset or empty: the admin listener doesn't start. |
 | `RWS_CONFIG_ADMIN_ALLOWED_ORIGINS` | (none) | comma list of origins | Browser origins allowed to call the admin API besides its own. |
-| `RWS_CONFIG_ADMIN_USERS` | (none) | comma list | More admin users, `name:ENV_VAR:role` each (role `viewer`, `operator` or `admin`; since 18.22.0). See [users and roles](/deployment/admin/#users-roles-and-the-audit-log). |
+| `RWS_CONFIG_ADMIN_USERS` | (none) | comma list | More admin users, `name:ENV_VAR:role` each (role `viewer`, `operator` or `admin`; since 18.22.0; scoped to hosts with `role@host|host`, since 18.41.0). See [users and roles](/deployment/admin/#users-roles-and-the-audit-log). |
 | `RWS_CONFIG_FLEET_SOURCE` | (off) | URL | Where to pull the config from: `https://…`, `s3://bucket/key`, `git+<url>#<branch>:<path>`; `{node}` is the node name (since 18.23.0). See [Fleet config](/deployment/fleet/). |
 | `RWS_CONFIG_FLEET_PUBLIC_KEY` | (none) | base64 or path | The Ed25519 public key configs are signed with (`rws fleet keygen`). |
 | `RWS_CONFIG_FLEET_INTERVAL_SECS` | `30` | seconds | How often to check the source (at least 5). |
@@ -2297,8 +2297,22 @@ don't use them.
 | `RWS_CONFIG_ADMIN_OIDC_CLIENT_ID` | (none) | string | The OIDC client id. |
 | `RWS_CONFIG_ADMIN_OIDC_CLIENT_SECRET_ENV` | (none) | variable name | The variable holding the client secret. |
 | `RWS_CONFIG_ADMIN_OIDC_COOKIE_SECRET_ENV` | (random per start) | variable name | The variable holding the session-cookie key (≥ 32 characters). |
-| `RWS_CONFIG_ADMIN_OIDC_ROLES` | (none) | comma list | `group=role` (a group, an email or `*`) for signed-in users. |
+| `RWS_CONFIG_ADMIN_OIDC_ROLES` | (none) | comma list | `group=role` (a group, an email or `*`) for signed-in users; a role may be scoped to hosts, `operator@shop.example.com` (since 18.41.0). |
 | `RWS_CONFIG_ADMIN_OIDC_ROLE_CLAIM` | `groups` | claim name | The ID-token claim holding the user's groups. |
+| `RWS_CONFIG_ADMIN_LDAP_URL` | (off) | URLs | `ldaps://` or `ldap://` directory servers for signing in to the admin UI, tried in order, space-separated (since 18.41.0). See [LDAP and Active Directory](/deployment/admin/#ldap-and-active-directory). |
+| `RWS_CONFIG_ADMIN_LDAP_CA_FILE` | system roots | path | PEM CA certificates trusted for `ldaps://` (a private CA). |
+| `RWS_CONFIG_ADMIN_LDAP_BIND_DN` | (anonymous search) | DN | The service account that searches for users. |
+| `RWS_CONFIG_ADMIN_LDAP_BIND_PASSWORD_ENV` | (none) | variable name | The variable holding that account's password. |
+| `RWS_CONFIG_ADMIN_LDAP_USER_BASE` | (required) | DN | Where to search for users. |
+| `RWS_CONFIG_ADMIN_LDAP_USER_FILTER` | `(uid={username})` | LDAP filter | How to find a user; `{username}` is the name typed, escaped (Active Directory: `(sAMAccountName={username})`). |
+| `RWS_CONFIG_ADMIN_LDAP_GROUP_ATTRIBUTE` | `memberOf` | attribute | The user attribute listing their groups. |
+| `RWS_CONFIG_ADMIN_LDAP_GROUP_BASE` | (none) | DN | Also search here for groups the user is a member of. |
+| `RWS_CONFIG_ADMIN_LDAP_GROUP_FILTER` | `(\|(member={dn})(uniqueMember={dn}))` | LDAP filter | That group search; `{dn}` is the user's DN. |
+| `RWS_CONFIG_ADMIN_LDAP_ROLES` | (required) | comma list | `group=role` for LDAP users; a group is its CN or full DN, a role may be scoped (`operator@shop.example.com`). |
+| `RWS_CONFIG_ADMIN_SESSION_SECRET_ENV` | (random per start) | variable name | The variable holding the LDAP session-cookie key (≥ 32 characters). |
+| `RWS_CONFIG_ADMIN_SCIM_TOKEN_ENV` | (off) | variable name | The variable holding the bearer token an identity provider uses for SCIM provisioning at `/admin/scim/v2` (≥ 32 characters; since 18.41.0). See [SCIM provisioning](/deployment/admin/#scim-provisioning). |
+| `RWS_CONFIG_ADMIN_SCIM_STORE` | (memory only) | path | JSON file keeping provisioned users and groups across restarts. |
+| `RWS_CONFIG_ADMIN_SCIM_ROLES` | (sign-in's own map) | comma list | `group=role` over SCIM group display names. |
 
 ## Logging
 
@@ -2666,7 +2680,7 @@ The [admin API](/deployment/admin/) on a listener of its own (since 18.10.0). Of
 listen          = "127.0.0.1:9901"            # host:port (an IP address)
 token_env       = "RWS_ADMIN_TOKEN"           # default
 allowed_origins = ["https://ops.example.com"] # browser origins besides the listener's own
-# users         = ["deploy-bot:RWS_ADMIN_DEPLOY:operator"]  # more tokens: name:ENV_VAR:role (viewer, operator, admin)
+# users         = ["deploy-bot:RWS_ADMIN_DEPLOY:operator"]  # more tokens: name:ENV_VAR:role (viewer, operator, admin; or role@host|host)
 # audit_log     = "/var/log/rws/audit.log"     # append every change here too (JSON lines)
 # oidc_issuer   = "https://id.example.com/realms/main"     # single sign-on for the admin UI (or oidc_provider)
 # oidc_client_id = "rws-admin"
@@ -2674,6 +2688,20 @@ allowed_origins = ["https://ops.example.com"] # browser origins besides the list
 # oidc_cookie_secret_env = "RWS_ADMIN_COOKIE_SECRET"
 # oidc_roles    = ["rws-admins=admin", "sre=operator", "*=viewer"]  # group (or email, or *) = role
 # oidc_role_claim = "groups"
+# ldap_url      = "ldaps://dc1.corp.example.com ldaps://dc2.corp.example.com"  # sign in with a directory (since 18.41.0)
+# ldap_ca_file  = "/etc/rws/corp-ca.pem"
+# ldap_bind_dn  = "cn=rws,ou=services,dc=corp,dc=example,dc=com"
+# ldap_bind_password_env = "RWS_LDAP_BIND_PASSWORD"
+# ldap_user_base = "ou=people,dc=corp,dc=example,dc=com"
+# ldap_user_filter = "(sAMAccountName={username})"   # default (uid={username})
+# ldap_group_attribute = "memberOf"
+# ldap_group_base = "ou=groups,dc=corp,dc=example,dc=com"   # also search groups (member/uniqueMember)
+# ldap_group_filter = "(|(member={dn})(uniqueMember={dn}))"
+# ldap_roles    = ["rws-admins=admin", "shop-team=operator@shop.example.com"]  # a role may be scoped to hosts
+# session_secret_env = "RWS_ADMIN_SESSION_SECRET"   # signs LDAP session cookies (≥ 32 characters)
+# scim_token_env = "RWS_SCIM_TOKEN"                 # SCIM provisioning at /admin/scim/v2 (since 18.41.0)
+# scim_store    = "/data/scim.json"
+# scim_roles    = ["rws-admins=admin", "Shop Team=operator@shop.example.com"]
 # count_own_requests = true   # count the admin listener's requests in the metrics and access log (off since 18.37.0)
 # edit_config   = true        # let role admin edit this file from the admin UI and API (off by default; since 18.38.0)
 ```
@@ -25593,9 +25621,143 @@ the `X-Rws-Admin` header the UI sends (and pass the origin check), so
 another site can't make them. Tokens keep working for scripts and
 `rws ctl`. Needs the `sso` feature (in the release binaries).
 
+### Roles scoped to hosts
+
+Since 18.41.0 a role can be limited to some hosts: after `@`, the host
+names it applies to, separated by `|`, or `*.example.com` for every
+subdomain. It works wherever a role is given — `users`, `oidc_roles`,
+`ldap_roles`, `scim_roles`:
+
+```toml
+[admin]
+users      = ["shop-deploy:RWS_ADMIN_SHOP:operator@shop.example.com|www.shop.example.com"]
+oidc_roles = ["rws-admins=admin", "shop-team=operator@shop.example.com|*.shop.example.com", "*=viewer@shop.example.com"]
+```
+
+A person gets every grant that matches them, so `viewer` plus
+`operator@shop.example.com` reads everything and changes only the shop.
+What a request acts on decides which grant it needs:
+
+| Request | Acts on |
+|---|---|
+| `DELETE /caches/<name>` | the hosts of the config routes using that cache |
+| `PUT /upstreams/<name>/drain` | the hosts of the routes proxying to that upstream |
+| `GET /traffic…?host=<host>` | that host |
+| `GET /whoami`, `GET /status`, `GET /caches`, `GET /upstreams` | anyone signed in; the two lists show only the caches and upstreams of the user's hosts |
+| everything else — reload, maintenance, the blocklist, flags, settings, logs, traffic of every host | the whole server: needs an unscoped grant |
+
+A cache or upstream also used by a route without `match.host` (one that
+serves every host) belongs to the whole server. A refusal says what was
+missing: `shop-deploy has role operator@shop.example.com; this needs
+operator for blog.example.com`. The audit log records each person's grants
+as their role (`viewer, operator@shop.example.com`), and `GET /whoami`
+returns `grants`, `scoped` and `hosts` besides `role` (the highest one
+held).
+
+### LDAP and Active Directory
+
+Since 18.41.0 people can sign in to the admin UI with their directory
+account; scripts can send the same credentials as `Authorization: Basic`.
+
+```toml
+[admin]
+listen                 = "127.0.0.1:9901"
+ldap_url               = "ldaps://dc1.corp.example.com ldaps://dc2.corp.example.com"   # tried in order
+ldap_ca_file           = "/etc/rws/corp-ca.pem"                                         # a private CA
+ldap_bind_dn           = "cn=rws,ou=services,dc=corp,dc=example,dc=com"                 # searches for users
+ldap_bind_password_env = "RWS_LDAP_BIND_PASSWORD"
+ldap_user_base         = "ou=people,dc=corp,dc=example,dc=com"
+ldap_user_filter       = "(sAMAccountName={username})"   # Active Directory; the default is (uid={username})
+ldap_roles             = ["rws-admins=admin", "sre=operator", "shop-team=operator@shop.example.com"]
+session_secret_env     = "RWS_ADMIN_SESSION_SECRET"      # ≥ 32 characters; sign-ins survive restarts
+```
+
+Signing in binds as the service account (or anonymously without
+`ldap_bind_dn`), searches `ldap_user_base` for exactly one entry matching
+`ldap_user_filter` — the typed name is escaped (RFC 4515), so `*` or `)`
+can't widen the search — and then binds as that entry with the password. An
+empty password is refused before anything is sent (to LDAP it would be an
+anonymous bind that succeeds). The user's groups are the values of
+`ldap_group_attribute` (`memberOf`); with `ldap_group_base`, a search there
+with `ldap_group_filter` (`(|(member={dn})(uniqueMember={dn}))`) adds the
+groups that list the user, for directories without `memberOf`. A group
+matches an `ldap_roles` entry by its CN (`rws-admins`) or its whole DN; an
+email address (`mail`) or `*` works too.
+
+The login page shows a user-name and password form. The session is a
+signed `HttpOnly`, `SameSite=Strict` cookie on `/admin`, valid 8 hours,
+holding the user and their grants; nothing is stored on the server. As with
+single sign-on, changes made with it need the `X-Rws-Admin` header the UI
+sends. After 5 failed attempts for a user name, or 20 from one address,
+within 5 minutes, sign-in answers `429` until the window passes. A directory
+that doesn't answer is `503`, not a wrong password; the reason goes to the
+log.
+
+Use `ldaps://`: with `ldap://` passwords cross the network in clear text
+(`rws --check` warns). Needs a TLS build for `ldaps://` (every release
+binary). `ci/e2e/admin_identity.sh` signs in against OpenLDAP on every
+push.
+
+### SCIM provisioning
+
+Since 18.41.0 an identity provider — Okta, Microsoft Entra ID, OneLogin,
+JumpCloud — can provision the people who may use the admin UI over SCIM 2.0
+(RFC 7643, 7644):
+
+```toml
+[admin]
+scim_token_env = "RWS_SCIM_TOKEN"     # the bearer token the IdP sends (≥ 32 characters)
+scim_store     = "/data/scim.json"    # users and groups survive restarts
+scim_roles     = ["rws-admins=admin", "Shop Team=operator@shop.example.com"]   # SCIM group → role
+```
+
+The SCIM base URL is `http://<admin listener>/admin/scim/v2`, with the
+token as the IdP's bearer token. Expose it to a cloud IdP through a TLS
+route that forwards only `/admin/scim/` to the admin listener, never the
+whole admin API:
+
+```toml
+[[upstream]]
+name     = "admin-listener"
+backends = ["http://127.0.0.1:9901"]
+
+[[route]]
+name = "scim"
+[route.match]
+host = "admin.example.com"
+path = "/admin/scim/*"
+[route.action]
+type     = "proxy"
+upstream = "admin-listener"
+```
+
+With SCIM on, someone signing in with single sign-on or LDAP must be a
+provisioned user (matched by `userName` or one of their `emails`) whose
+`active` is true; their grants come from their SCIM groups through
+`scim_roles` (by `displayName`), or, without `scim_roles`, from
+`oidc_roles` / `ldap_roles` as before. This is checked on every request, so
+deactivating or deleting someone in the IdP ends their access at once,
+sessions included. Admin tokens (`token_env`, `users`) aren't affected; the
+SCIM token works only under `/admin/scim/v2` and the admin tokens don't work
+there.
+
+| SCIM | Supported |
+|---|---|
+| `GET /ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | yes |
+| `GET /Users`, `/Groups` | `filter` (every operator, `and`/`or`/`not`, value paths like `emails[type eq "work"]`), `startIndex`, `count` (up to 1000), `attributes`, `excludedAttributes` |
+| `POST`, `GET`, `PUT`, `DELETE` `/Users/<id>`, `/Groups/<id>` | yes; `userName` is unique (`409`), a deleted user leaves their groups |
+| `PATCH` | `add`, `replace`, `remove`, with or without `path`, value paths, and what Entra sends (`"Replace"`, `"False"`, `remove` with a list of members) |
+| bulk, sorting, ETags, `/Me`, `POST /.search`, passwords | no (`501` for `/Bulk`, `/Me` and `/.search`) |
+
+Every change is in the audit log as user `scim`, `via` `scim`, with what
+changed (`user ann: active true → false`, `group Shop Team: members +1 −0`).
+Without `scim_store` the users live in memory and sign-ins are refused after
+a restart until the IdP pushes them again. `ci/e2e/admin_identity.sh` runs
+the `scim2-tester` conformance checks on every push.
+
 ## Security
 
-- Every request needs `Authorization: Bearer <token>`, on loopback too. A missing or wrong token gets `401`, whatever the path, and the token is compared in constant time.
+- Every request needs `Authorization: Bearer <token>` (or, when configured, a single sign-on or LDAP session cookie, or LDAP credentials as `Authorization: Basic`), on loopback too. Missing or wrong credentials get `401`, whatever the path, and tokens are compared in constant time.
 - A browser request whose `Origin` is neither the listener's own nor in `allowed_origins` gets `403`, so a page on another site can't use a token the browser holds.
 - Admin requests are served on threads of their own (at most 32 connections at once), apart from the server's workers, so an overloaded server can still be inspected.
 - Responses carry `Cache-Control: no-store`.
@@ -25608,10 +25770,10 @@ All under `/admin/api/v1/`, JSON in and out.
 | Method and path | What it does |
 |---|---|
 | `GET /status` | Version, process id, uptime, readiness, `maintenance` and `maintenance_until` (when it turns off by itself, Unix seconds or `null`; 18.38.0), compile-time features, the main, redirect and admin listeners, and `disk`: each directory rws writes to with `free_bytes`, `total_bytes` and `low` (under `min_free_disk`, 18.15.0) |
-| `GET /whoami` | The caller: `{"user":"deploy-bot","role":"operator","via":"token"}` (`via`: `token` or `oidc`; 18.22.0) |
+| `GET /whoami` | The caller: `{"user":"deploy-bot","role":"operator","grants":"operator","scoped":false,"hosts":[],"via":"token"}` (`via`: `token`, `oidc` or `ldap`; 18.22.0; `grants`, `scoped` and `hosts` since 18.41.0, see [Roles scoped to hosts](#roles-scoped-to-hosts)) |
 | `GET /audit?n=100` | The newest changes and refused attempts, newest first (at most 1000): `at`, `time`, `user`, `role`, `via`, `address`, `method`, `path`, `detail` (body, secrets redacted), `status`, `node` |
 | `GET /audit/verify` | Check the `audit_log` file's [hash chain](#a-tamper-evident-audit-log) (18.28.0): `{"file":…,"ok":true,"entries":12,"chained":10,"unchained":2,"continues_from":null,"broken":null}`; when broken, `"broken":{"line":7,"reason":"…"}`. `404` without an `audit_log` file |
-| `GET /auth` | Without credentials: how to sign in, `{"token":true,"oidc":false}` (the UI's login page) |
+| `GET /auth` | Without credentials: how to sign in, `{"token":true,"oidc":false,"ldap":false}` (the UI's login page; `ldap` since 18.41.0) |
 | `GET /config` | Every `RWS_CONFIG_*` setting in effect; values of names with `SECRET`, `PASSWORD` or `TOKEN` read `(hidden)` |
 | `GET /config/file` | The configuration file, for role `admin` (18.38.0): `{"enabled":true,"path":"/etc/rws/rws.config.toml","editable":true,"reason":null,"content":"…","sha256":"…","modified":1763290000}`. Without `[admin] edit_config = true`, or when the file can't be edited, `content` is `null` and `reason` says why |
 | `POST /config/file/check` | `{"content":"…"}`: what `rws --check` says about that text, and what a reload wouldn't apply: `{"ok":true,"errors":[],"warnings":[],"restart":["port"]}`. Nothing is written, nothing is recorded |
@@ -29018,6 +29180,7 @@ release or two.
 | Kubernetes Gateway API controller | Production | **Gateway API v1.7.0 conformance**, standard channel, all five profiles with every extended feature (`gateway-api.yml`) |
 | Gateway API experimental-channel features | Preview | The same suite's experimental features; the channel itself can change |
 | Admin API, `rws ctl`, admin UI, audit log | Production | The binary end to end; headless Chromium for the UI (`admin.sh`, `admin_ui.sh`) |
+| Admin sign-in with LDAP, SCIM provisioning, roles scoped to hosts | Production | **OpenLDAP** over `ldaps://`; the **scim2-tester** conformance checks, strict (`admin_identity.sh`) |
 | Replicas through Redis (`[cluster]`), fleet config pull | Production | A real Redis; signed configs over HTTP (`cluster.sh`, `fleet.sh`) |
 | Upgrades and rollback | Production | The latest release beside this build (`upgrade.sh`) |
 | Metrics, OTLP metrics, traces and logs | Production | **Prometheus 3** scraping native histograms; the **OpenTelemetry Collector**, and its Datadog, Splunk, Elastic and New Relic exporters against stand-in APIs (`native_histograms.sh`, `otlp.sh`, `observability_recipes.py`) |

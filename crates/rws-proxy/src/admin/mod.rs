@@ -22,8 +22,17 @@
 
 pub mod access;
 mod config_file;
+#[doc(hidden)]
+pub mod ldap;
 pub mod ops;
+#[doc(hidden)]
+pub mod scim;
+#[doc(hidden)]
+pub mod scope;
+mod session;
 mod ui;
+
+use scope::{Grant, Grants, Target};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -149,12 +158,18 @@ pub struct AdminApi {
 type Reloader = Arc<dyn Fn() + Send + Sync>;
 
 struct Inner {
-    users: Vec<access::TokenUser>,
+    users: Vec<(access::TokenUser, Grant)>,
     allowed_origins: Vec<String>,
     reloader: Reloader,
     reload_wait: Duration,
     #[cfg(feature = "sso")]
     oidc: Option<Arc<AdminOidc>>,
+    /// LDAP sign-in (18.41.0).
+    ldap: Option<Arc<ldap::LdapConfig>>,
+    sessions: Arc<session::Sessions>,
+    throttle: Arc<session::Throttle>,
+    /// SCIM provisioning (18.41.0).
+    scim: Option<Arc<scim::Scim>>,
 }
 
 /// OIDC sign-in for the admin UI: the lazily discovered layer and the
@@ -162,7 +177,7 @@ struct Inner {
 #[cfg(feature = "sso")]
 struct AdminOidc {
     layer: crate::proxy_config::oidc_route::LazyOidc,
-    roles: Vec<(String, access::Role)>,
+    roles: Vec<(String, Grant)>,
 }
 
 impl AdminApi {
@@ -172,12 +187,16 @@ impl AdminApi {
         crate::log::tail::enable();
         AdminApi {
             inner: Arc::new(Inner {
-                users: vec![access::TokenUser { name: "admin".to_string(), token: token.into(), role: access::Role::Admin }],
+                users: vec![(access::TokenUser { name: "admin".to_string(), token: token.into(), role: access::Role::Admin }, Grant::global(access::Role::Admin))],
                 allowed_origins: Vec::new(),
                 reloader: Arc::new(crate::config_reload::request_reload),
                 reload_wait: Duration::from_secs(10),
                 #[cfg(feature = "sso")]
                 oidc: None,
+                ldap: None,
+                sessions: Arc::new(session::Sessions::new(None).expect("a random key")),
+                throttle: Arc::new(session::Throttle::default()),
+                scim: None,
             }),
         }
     }
@@ -190,6 +209,10 @@ impl AdminApi {
             reload_wait: self.inner.reload_wait,
             #[cfg(feature = "sso")]
             oidc: self.inner.oidc.clone(),
+            ldap: self.inner.ldap.clone(),
+            sessions: Arc::clone(&self.inner.sessions),
+            throttle: Arc::clone(&self.inner.throttle),
+            scim: self.inner.scim.clone(),
         };
         f(&mut inner);
         AdminApi { inner: Arc::new(inner) }
@@ -197,14 +220,41 @@ impl AdminApi {
 
     /// More users with their own tokens and roles (18.22.0).
     pub fn users(self, users: Vec<access::TokenUser>) -> AdminApi {
+        self.edit(|i| i.users.extend(users.into_iter().map(|u| {
+            let grant = Grant::global(u.role);
+            (u, grant)
+        })))
+    }
+
+    /// Users whose roles may be scoped to hosts (18.41.0).
+    fn user_grants(self, users: Vec<(access::TokenUser, Grant)>) -> AdminApi {
         self.edit(|i| i.users.extend(users))
+    }
+
+    /// Sign-in to the admin UI (and `Authorization: Basic` for scripts)
+    /// with an LDAP directory or Active Directory (18.41.0); `secret` signs
+    /// the session cookies (`None`: a key made now).
+    #[doc(hidden)]
+    pub fn ldap(self, config: ldap::LdapConfig, secret: Option<&str>) -> Result<AdminApi, String> {
+        let sessions = session::Sessions::new(secret)?;
+        Ok(self.edit(|i| {
+            i.ldap = Some(Arc::new(config));
+            i.sessions = Arc::new(sessions);
+        }))
+    }
+
+    /// SCIM provisioning at `/admin/scim/v2` (18.41.0).
+    #[doc(hidden)]
+    pub fn scim(self, config: &scim::ScimConfig) -> Result<AdminApi, String> {
+        let scim = scim::Scim::open(config)?;
+        Ok(self.edit(|i| i.scim = Some(Arc::new(scim))))
     }
 
     /// Sign-in to the admin UI with an OIDC provider; `roles` maps groups
     /// (or emails, or `*`) to roles (18.22.0).
     #[cfg(feature = "sso")]
     pub fn oidc(self, config: &AdminOidcConfig) -> Result<AdminApi, String> {
-        let roles = access::parse_role_map(&config.roles)?;
+        let roles = scope::parse_grant_map(&config.roles, "[admin] oidc_roles")?;
         if roles.is_empty() {
             return Err("[admin] oidc_roles is empty: nobody signed in would get a role".to_string());
         }
@@ -299,30 +349,128 @@ impl AdminApi {
         }
     }
 
-    /// Who sent `request`: a bearer token's user, else (with OIDC sign-in)
-    /// the signed-in user with the role the group map gives them.
-    fn authenticate(&self, request: &Request) -> Authenticated {
+    /// Who sent `request`: a bearer token's user; with LDAP, a session
+    /// cookie or `Authorization: Basic`; with OIDC sign-in, the signed-in
+    /// user. Their grants come from the matching role map, and with SCIM
+    /// on, a signed-in person must be a provisioned, active user.
+    fn authenticate(&self, request: &Request, address: &str) -> Authenticated {
         if let Some(sent) = request.header("Authorization").and_then(|h| h.value.strip_prefix("Bearer ").map(str::trim)) {
             // Every user compared, so timing doesn't tell which name matched.
             let mut found = None;
-            for user in &self.inner.users {
+            for (user, grant) in &self.inner.users {
                 if crate::proxy_config::constant_time_eq(sent.as_bytes(), user.token.as_bytes()) {
-                    found = Some(access::Principal { user: user.name.clone(), role: user.role, via: "token" });
+                    found = Some(Who { user: user.name.clone(), grants: Grants::one(grant.clone()), via: "token", cookie: false });
                 }
             }
             return found.map_or(Authenticated::No, Authenticated::Yes);
+        }
+        if let Some(config) = &self.inner.ldap {
+            if let Some((user, password)) = basic_credentials(request) {
+                return match self.ldap_sign_in(config, &user, &password, address) {
+                    Ok(who) => Authenticated::Yes(Who { cookie: false, ..who }),
+                    Err(refusal) => refusal,
+                };
+            }
+            if let Some(found) = self.inner.sessions.from_request(request, session::now()) {
+                return self.provisioned(Who { user: found.user, grants: found.grants, via: "ldap", cookie: true }, &[]);
+            }
         }
         #[cfg(feature = "sso")]
         if let Some(oidc) = &self.inner.oidc {
             if let Some(user) = oidc.layer.auth().and_then(|auth| auth.signed_in(request)) {
                 let name = user.email.clone().unwrap_or_else(|| user.sub.clone());
-                return match access::role_for(&oidc.roles, user.email.as_deref(), &user.groups) {
-                    Some(role) => Authenticated::Yes(access::Principal { user: name, role, via: "oidc" }),
-                    None => Authenticated::NoRole(name),
-                };
+                let grants = scope::grants_for(&oidc.roles, user.email.as_deref(), &user.groups);
+                return self.provisioned(Who { user: name, grants, via: "oidc", cookie: true }, &[&user.sub]);
             }
         }
         Authenticated::No
+    }
+
+    /// With SCIM on: `who` only while provisioned and active, with the
+    /// grants their SCIM groups give (when `scim_roles` is set). Without
+    /// grants: [`Authenticated::NoRole`].
+    fn provisioned(&self, mut who: Who, other_names: &[&str]) -> Authenticated {
+        if let Some(scim) = &self.inner.scim {
+            let mut names = vec![who.user.as_str()];
+            names.extend_from_slice(other_names);
+            match scim.account(&names) {
+                Some(account) if account.active => {
+                    if let Some(grants) = scim.grants(&account) {
+                        who.grants = grants;
+                    }
+                    // Known by their provisioned name from here on (the
+                    // session cookie holds it, and each request looks it up).
+                    who.user = account.user_name;
+                }
+                Some(_) => return Authenticated::NoRole(who.user, who.via, "is deactivated in the identity provider (SCIM)"),
+                None => return Authenticated::NoRole(who.user, who.via, "isn't provisioned (SCIM)"),
+            }
+        }
+        if who.grants.is_empty() {
+            let why = match who.via {
+                "ldap" => "has no admin role (see [admin] ldap_roles)",
+                _ => "has no admin role (see [admin] oidc_roles)",
+            };
+            return Authenticated::NoRole(who.user, who.via, why);
+        }
+        Authenticated::Yes(who)
+    }
+
+    /// Check a user name and password against the directory, throttled.
+    fn ldap_sign_in(&self, config: &ldap::LdapConfig, user: &str, password: &str, address: &str) -> Result<Who, Authenticated> {
+        let now = session::now();
+        if !self.inner.throttle.allowed(user, address, now) {
+            return Err(Authenticated::Throttled);
+        }
+        match ldap::authenticate(config, user, password) {
+            Ok(found) => {
+                self.inner.throttle.succeeded(user);
+                let grants = found.grants(&config.roles);
+                let name = found.username.clone();
+                let email = found.email.clone();
+                let others: Vec<&str> = email.iter().map(String::as_str).collect();
+                match self.provisioned(Who { user: name, grants, via: "ldap", cookie: true }, &others) {
+                    Authenticated::Yes(who) => Ok(who),
+                    refusal => Err(refusal),
+                }
+            }
+            Err(ldap::Failure::Credentials) => {
+                self.inner.throttle.failed(user, address, now);
+                Err(Authenticated::No)
+            }
+            Err(ldap::Failure::Unavailable(why)) => {
+                eprintln!("[admin] LDAP sign-in for {user:?}: {why}");
+                Err(Authenticated::Unavailable)
+            }
+        }
+    }
+
+    /// `POST /admin/auth/ldap` (`{"username":…,"password":…}`) and
+    /// `POST /admin/auth/ldap/logout`.
+    fn ldap_route(&self, request: &Request, path: &str, address: &str) -> Response {
+        let Some(config) = &self.inner.ldap else {
+            return error(STATUS_CODE_REASON_PHRASE.n404_not_found, "LDAP sign-in isn't configured");
+        };
+        if request.method != "POST" {
+            return wrong_method("POST");
+        }
+        if path == "/admin/auth/ldap/logout" {
+            let mut response = ok(r#"{"signed_out":true}"#.to_string());
+            response.headers.push(Header::new("Set-Cookie", session::clear_cookie()));
+            return response;
+        }
+        let (Some(user), Some(password)) = (body_str(request, "username"), body_str(request, "password")) else {
+            return bad_request(r#"expected {"username":"…","password":"…"}"#);
+        };
+        match self.ldap_sign_in(config, &user, &password, address) {
+            Ok(who) => {
+                let value = self.inner.sessions.issue(&who.user, &who.grants, session::now() + session::TTL_SECS);
+                let mut response = ok(format!(r#"{{"user":"{}","role":"{}"}}"#, json_escape(&who.user), json_escape(&who.grants.label())));
+                response.headers.push(Header::new("Set-Cookie", session::set_cookie(&value)));
+                response
+            }
+            Err(refusal) => refusal_response(refusal),
+        }
     }
 
     fn oidc_enabled(&self) -> bool {
@@ -370,6 +518,22 @@ impl Application for AdminApi {
             }
         }
         // OIDC sign-in: /admin/auth/login, /callback, /logout.
+        let address = crate::ip_filter::client_ip(request, &connection.client.ip).into_owned();
+        // LDAP sign-in: /admin/auth/ldap, /admin/auth/ldap/logout.
+        if path == "/admin/auth/ldap" || path == "/admin/auth/ldap/logout" {
+            return Ok(self.ldap_route(request, path, &address));
+        }
+        // SCIM provisioning: its own token, its own error format.
+        if path == scim::PREFIX || path.starts_with(&format!("{}/", scim::PREFIX)) {
+            let Some(scim) = &self.inner.scim else {
+                return Ok(scim::error(404, None, "SCIM isn't configured: set [admin] scim_token_env"));
+            };
+            let (response, change) = scim.handle(request, path);
+            if let Some(change) = change {
+                record(&Who { user: "scim".to_string(), grants: Grants::default(), via: "scim", cookie: false }, "provisioning", &address, &change.method, &change.path, change.detail, change.status);
+            }
+            return Ok(response);
+        }
         if path.starts_with("/admin/auth/") {
             #[cfg(feature = "sso")]
             if let Some(oidc) = &self.inner.oidc {
@@ -383,43 +547,64 @@ impl Application for AdminApi {
         let route = path.strip_prefix(API_PREFIX).map(|r| r.trim_end_matches('/'));
         // How to sign in, for the UI's login page: no credentials needed.
         if route == Some("/auth") && request.method == "GET" {
-            return Ok(ok(format!(r#"{{"token":true,"oidc":{}}}"#, self.oidc_enabled())));
+            return Ok(ok(format!(r#"{{"token":true,"oidc":{},"ldap":{}}}"#, self.oidc_enabled(), self.inner.ldap.is_some())));
         }
-        let address = crate::ip_filter::client_ip(request, &connection.client.ip).into_owned();
-        let principal = match self.authenticate(request) {
-            Authenticated::Yes(p) => p,
-            Authenticated::NoRole(name) => {
-                let response = error(STATUS_CODE_REASON_PHRASE.n403_forbidden, &format!("{name} is signed in but has no admin role (see [admin] oidc_roles)"));
+        let principal = match self.authenticate(request, &address) {
+            Authenticated::Yes(who) => who,
+            Authenticated::NoRole(name, via, why) => {
                 if !is_read(&request.method) {
-                    audit(&access::Principal { user: name, role: access::Role::Viewer, via: "oidc" }, &address, request, path, 403);
+                    audit(&Who { user: name.clone(), grants: Grants::default(), via, cookie: false }, &address, request, path, 403);
                 }
-                return Ok(response);
+                return Ok(error(STATUS_CODE_REASON_PHRASE.n403_forbidden, &format!("{name} is signed in but {why}")));
             }
             Authenticated::No => {
                 if !is_read(&request.method) && request.header("Authorization").is_some() {
-                    audit(&access::Principal { user: "(bad token)".to_string(), role: access::Role::Viewer, via: "token" }, &address, request, path, 401);
+                    audit(&Who { user: if request.header("Authorization").is_some_and(|h| h.value.starts_with("Basic ")) { "(bad password)".to_string() } else { "(bad token)".to_string() }, grants: Grants::default(), via: "token", cookie: false }, &address, request, path, 401);
                 }
-                let mut response = error(STATUS_CODE_REASON_PHRASE.n401_unauthorized, "missing or wrong bearer token");
+                let mut response = error(STATUS_CODE_REASON_PHRASE.n401_unauthorized, "missing or wrong credentials");
                 response.headers.push(Header::new("WWW-Authenticate", r#"Bearer realm="rws admin""#));
+                if self.inner.ldap.is_some() {
+                    response.headers.push(Header::new("WWW-Authenticate", r#"Basic realm="rws admin", charset="UTF-8""#));
+                }
                 return Ok(response);
             }
+            refusal => return Ok(refusal_response(refusal)),
         };
         let Some(route) = route else {
             return Ok(error(STATUS_CODE_REASON_PHRASE.n404_not_found, "not found"));
         };
         // A browser signed in with a cookie: changes need the header only
         // this origin's script can set (CSRF), besides the Origin check.
-        if principal.via == "oidc" && !is_read(&request.method) && request.header("X-Rws-Admin").is_none() {
+        if principal.cookie && !is_read(&request.method) && request.header("X-Rws-Admin").is_none() {
             audit(&principal, &address, request, path, 403);
             return Ok(error(STATUS_CODE_REASON_PHRASE.n403_forbidden, "missing X-Rws-Admin header"));
         }
         let needed = access::required_role(&request.method, route);
-        if principal.role < needed {
+        let target = target(&request.method, route, request);
+        if !principal.grants.allows(needed, &target) {
             audit(&principal, &address, request, path, 403);
-            return Ok(error(STATUS_CODE_REASON_PHRASE.n403_forbidden, &format!("{} has role {}; this needs {}", principal.user, principal.role.as_str(), needed.as_str())));
+            let on = match &target {
+                Target::Hosts(hosts) => format!(" for {}", hosts.join(", ")),
+                _ if principal.grants.scoped() => " for the whole server".to_string(),
+                _ => String::new(),
+            };
+            return Ok(error(STATUS_CODE_REASON_PHRASE.n403_forbidden, &format!("{} has role {}; this needs {}{on}", principal.user, principal.grants.label(), needed.as_str())));
         }
         let response = match (request.method.as_str(), route) {
-            ("GET", "/whoami") => ok(format!(r#"{{"user":"{}","role":"{}","via":"{}"}}"#, json_escape(&principal.user), principal.role.as_str(), principal.via)),
+            ("GET", "/whoami") => {
+                let hosts: Vec<String> = principal.grants.hosts().iter().map(|h| format!("\"{}\"", json_escape(h))).collect();
+                ok(format!(
+                    r#"{{"user":"{}","role":"{}","grants":"{}","scoped":{},"hosts":[{}],"via":"{}"}}"#,
+                    json_escape(&principal.user),
+                    principal.grants.top_role().as_str(),
+                    json_escape(&principal.grants.label()),
+                    principal.grants.scoped(),
+                    hosts.join(","),
+                    principal.via
+                ))
+            }
+            ("GET", "/caches") if principal.grants.scoped() => ok(filter_list(&ops::caches_json(), |name| principal.grants.may_read(&scope::cache_target(name)))),
+            ("GET", "/upstreams") if principal.grants.scoped() => ok(filter_list(&ops::upstreams_json(), |name| principal.grants.may_read(&scope::upstream_target(name)))),
             ("GET", "/audit") => ok(access::recent_json(query(request, "n").and_then(|n| n.parse().ok()).unwrap_or(100).min(access::AUDIT_CAPACITY))),
             ("GET", "/audit/verify") => match access::verify_audit_file() {
                 Ok((file, report)) => {
@@ -454,12 +639,92 @@ const RELOAD_TIMED_OUT: &str = "the reload didn't finish in time; check the serv
 
 /// Record a change (or a refused attempt). The configuration file's text
 /// never goes to the log: its hash and size do.
-fn audit(principal: &access::Principal, address: &str, request: &Request, path: &str, status: u16) {
+fn audit(who: &Who, address: &str, request: &Request, path: &str, status: u16) {
     let route = path.strip_prefix(API_PREFIX).map_or("", |r| r.trim_end_matches('/'));
-    if route == "/config/file" || route.starts_with("/config/file/") {
-        access::record_change_detail(principal, address, &request.method, path, config_file::audit_detail(&request.body), status);
-    } else {
-        access::record_change(principal, address, &request.method, path, &request.body, status);
+    let detail = if route == "/config/file" || route.starts_with("/config/file/") { config_file::audit_detail(&request.body) } else { access::redact(&request.body) };
+    let role = if who.grants.is_empty() { "none".to_string() } else { who.grants.label() };
+    record(who, &role, address, &request.method, path, detail, status);
+}
+
+fn record(who: &Who, role: &str, address: &str, method: &str, path: &str, detail: String, status: u16) {
+    access::record(access::AuditEntry {
+        at: session::now(),
+        user: who.user.clone(),
+        role: role.to_string(),
+        via: who.via.to_string(),
+        address: address.to_string(),
+        method: method.to_string(),
+        path: path.to_string(),
+        detail,
+        status,
+        node: access::node_name(),
+    });
+}
+
+/// Who made a request: their name, every grant that applies, how they
+/// signed in, and whether by a cookie (changes then need `X-Rws-Admin`).
+#[derive(Debug, Clone)]
+struct Who {
+    user: String,
+    grants: Grants,
+    via: &'static str,
+    cookie: bool,
+}
+
+/// What a request acts on, for host-scoped grants.
+fn target(method: &str, route: &str, request: &Request) -> Target {
+    let host = || query(request, "host").map(|h| crate::url::URL::percent_decode(&h)).filter(|h| !h.trim().is_empty());
+    match route {
+        "/whoami" | "/status" => Target::Any,
+        "/caches" | "/upstreams" if is_read(method) => Target::Any,
+        "/traffic" | "/traffic/live" | "/traffic/query" => match host() {
+            Some(host) => Target::Hosts(vec![scope::normalize_host(&host)]),
+            None => Target::Global,
+        },
+        _ => {
+            if let Some(name) = route.strip_prefix("/caches/") {
+                return scope::cache_target(&crate::url::URL::percent_decode(name));
+            }
+            if let Some(name) = route.strip_prefix("/upstreams/").and_then(|r| r.strip_suffix("/drain")) {
+                return scope::upstream_target(&crate::url::URL::percent_decode(name));
+            }
+            Target::Global
+        }
+    }
+}
+
+/// A JSON array of `{"name":…}` objects, keeping those `keep` accepts.
+fn filter_list(list: &str, keep: impl Fn(&str) -> bool) -> String {
+    use crate::service_discovery::json_lite::{self, JsonValue};
+    match json_lite::parse(list) {
+        Ok(JsonValue::Array(items)) => {
+            let kept: Vec<JsonValue> = items.into_iter().filter(|item| item.get("name").and_then(JsonValue::as_str).is_some_and(&keep)).collect();
+            json_lite::to_text(&JsonValue::Array(kept))
+        }
+        _ => "[]".to_string(),
+    }
+}
+
+/// `Authorization: Basic` user name and password.
+fn basic_credentials(request: &Request) -> Option<(String, String)> {
+    let encoded = request.header("Authorization")?.value.strip_prefix("Basic ")?.trim().to_string();
+    let decoded = crate::core::base64::Base64::decode(encoded).ok()?;
+    let text = String::from_utf8(decoded).ok()?;
+    let (user, password) = text.split_once(':')?;
+    Some((user.to_string(), password.to_string()))
+}
+
+/// A refused sign-in as a response.
+fn refusal_response(refusal: Authenticated) -> Response {
+    match refusal {
+        Authenticated::NoRole(name, _, why) => error(STATUS_CODE_REASON_PHRASE.n403_forbidden, &format!("{name} {why}")),
+        Authenticated::Throttled => {
+            let mut response = error(STATUS_CODE_REASON_PHRASE.n429_too_many_requests, "too many failed sign-ins; try again in a few minutes");
+            response.headers.push(Header::new("Retry-After", session::FAILURE_WINDOW_SECS.to_string()));
+            response
+        }
+        Authenticated::Unavailable => error(STATUS_CODE_REASON_PHRASE.n503_service_unavailable, "the directory can't be reached; try again shortly"),
+        Authenticated::No | Authenticated::Yes(_) => error(STATUS_CODE_REASON_PHRASE.n401_unauthorized, "wrong user name or password"),
     }
 }
 
@@ -479,11 +744,15 @@ fn refused(refusal: &config_file::Refusal) -> Response {
 
 /// The outcome of [`AdminApi::authenticate`].
 enum Authenticated {
-    Yes(access::Principal),
-    /// Signed in (OIDC), but no role maps to them.
-    #[cfg_attr(not(feature = "sso"), allow(dead_code))]
-    NoRole(String),
+    Yes(Who),
+    /// Signed in (LDAP, OIDC), but no grant applies, or SCIM refuses them:
+    /// the name, how, and why.
+    NoRole(String, &'static str, &'static str),
     No,
+    /// Too many failed LDAP sign-ins.
+    Throttled,
+    /// No LDAP server answered.
+    Unavailable,
 }
 
 fn is_read(method: &str) -> bool {
@@ -886,8 +1155,44 @@ pub fn validate(get: &dyn Fn(&str) -> Option<String>, report: &mut crate::config
     // 18.22.0: users, the audit log, OIDC sign-in.
     let users = get(RWS_CONFIG_ADMIN_USERS).unwrap_or_default();
     let env = |name: &str| if crate::config_check::offline() { Some("offline-check-placeholder".to_string()) } else { std::env::var(name).ok() };
-    if let Err(e) = access::parse_users(&users, &env) {
+    if let Err(e) = access::parse_user_grants(&users, &env) {
         report.error(e);
+    }
+    // 18.41.0: LDAP sign-in, SCIM provisioning.
+    match ldap::LdapConfig::from(get, &env) {
+        Ok(Some(config)) => {
+            if config.urls.iter().any(|u| u.to_ascii_lowercase().starts_with("ldap://")) {
+                report.warn("[admin] ldap_url uses ldap://: passwords cross the network in clear text; use ldaps://");
+            }
+            match session_secret(get, &env) {
+                Ok(Some(secret)) => {
+                    if let Err(e) = session::Sessions::new(Some(&secret)) {
+                        report.error(e);
+                    }
+                }
+                Ok(None) => report.warn("[admin] LDAP sign-in without session_secret_env: sign-ins end when rws restarts"),
+                Err(e) => report.error(e),
+            }
+            #[cfg(not(feature = "http2"))]
+            if config.urls.iter().any(|u| u.to_ascii_lowercase().starts_with("ldaps://")) {
+                report.error("[admin] ldaps:// needs TLS, which this build doesn't include");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => report.error(e),
+    }
+    match scim::ScimConfig::from(get, &env) {
+        Ok(Some(config)) => {
+            if config.store.trim().is_empty() {
+                report.warn("[admin] SCIM without scim_store: provisioned users are lost when rws restarts, and sign-ins are refused until the identity provider pushes them again");
+            } else if let Some(dir) = std::path::Path::new(config.store.trim()).parent().filter(|d| !d.as_os_str().is_empty()) {
+                if !crate::config_check::offline() && !dir.is_dir() {
+                    report.error(format!("[admin] scim_store: directory {} doesn't exist", dir.display()));
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(e) => report.error(e),
     }
     let audit_log = get(RWS_CONFIG_ADMIN_AUDIT_LOG).unwrap_or_default();
     if let Some(dir) = std::path::Path::new(audit_log.trim()).parent().filter(|d| !audit_log.trim().is_empty() && !d.as_os_str().is_empty()) {
@@ -901,7 +1206,7 @@ pub fn validate(get: &dyn Fn(&str) -> Option<String>, report: &mut crate::config
         if get(RWS_CONFIG_ADMIN_OIDC_CLIENT_ID).unwrap_or_default().trim().is_empty() {
             report.error("[admin] oidc sign-in has no oidc_client_id");
         }
-        match access::parse_role_map(&get(RWS_CONFIG_ADMIN_OIDC_ROLES).unwrap_or_default()) {
+        match scope::parse_grant_map(&get(RWS_CONFIG_ADMIN_OIDC_ROLES).unwrap_or_default(), "[admin] oidc_roles") {
             Ok(map) if map.is_empty() => report.error("[admin] oidc sign-in needs oidc_roles (e.g. [\"rws-admins=admin\", \"*=viewer\"]): nobody would get a role"),
             Ok(_) => {}
             Err(e) => report.error(e),
@@ -916,6 +1221,15 @@ pub fn validate(get: &dyn Fn(&str) -> Option<String>, report: &mut crate::config
         #[cfg(not(feature = "sso"))]
         report.error("[admin] oidc sign-in needs the sso feature, which this build doesn't include; the admin API won't start");
     }
+}
+
+/// The secret in `[admin] session_secret_env`'s variable, if set.
+fn session_secret(get: &dyn Fn(&str) -> Option<String>, env: &dyn Fn(&str) -> Option<String>) -> Result<Option<String>, String> {
+    let name = get(session::RWS_CONFIG_ADMIN_SESSION_SECRET_ENV).unwrap_or_default().trim().to_string();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    env(&name).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(Some).ok_or_else(|| format!("[admin] session_secret_env: {name} is unset or empty"))
 }
 
 /// Start the admin listener `config` describes, on a thread of its own.
@@ -934,10 +1248,19 @@ pub fn start(config: &AdminConfig) -> Result<Option<std::net::SocketAddr>, Strin
         None => std::net::TcpListener::bind(&config.listen).map_err(|e| format!("can't listen on {}: {e}", config.listen))?,
     };
     let local = listener.local_addr().map_err(|e| e.to_string())?;
-    let users = access::parse_users(&config.users, &|name| std::env::var(name).ok())?;
+    let env = |name: &str| std::env::var(name).ok();
+    let users = access::parse_user_grants(&config.users, &env)?;
     access::set_audit_file(&config.audit_log);
-    #[allow(unused_mut)]
-    let mut api = AdminApi::new(token).allowed_origins(config.allowed_origins.clone()).users(users);
+    let get = |name: &str| std::env::var(name).ok();
+    let mut api = AdminApi::new(token).allowed_origins(config.allowed_origins.clone()).user_grants(users);
+    // 18.41.0: LDAP sign-in and SCIM provisioning.
+    if let Some(ldap) = ldap::LdapConfig::from(&get, &env)? {
+        let secret = session_secret(&get, &env)?;
+        api = api.ldap(ldap, secret.as_deref())?;
+    }
+    if let Some(scim) = scim::ScimConfig::from(&get, &env)? {
+        api = api.scim(&scim)?;
+    }
     if config.oidc.enabled() {
         #[cfg(feature = "sso")]
         {
@@ -1002,6 +1325,37 @@ fn serve(listener: std::net::TcpListener, api: AdminApi) {
         });
         if spawned.is_err() {
             open.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Entry points for the fuzz targets `ldap_message` and `scim` (18.41.0).
+#[doc(hidden)]
+pub mod fuzz {
+    use crate::service_discovery::json_lite::{self, JsonValue};
+
+    /// An LDAP message from a directory server, and the text as an LDAP
+    /// filter (escaped into a template, and as written).
+    pub fn ldap_message(data: &[u8]) {
+        let _ = super::ldap::decode_message(data);
+        let text = String::from_utf8_lossy(data);
+        let _ = super::ldap::filter::encode(&text);
+        let _ = super::ldap::filter::encode(&super::ldap::filter::fill("(&(uid={username})(objectClass=person))", &[("username", &text)]));
+        let _ = super::ldap::first_rdn_value(&text);
+    }
+
+    /// The text as a SCIM filter (matched against a user), a PATCH path,
+    /// and a PATCH operation applied to a user.
+    pub fn scim(data: &[u8]) {
+        let text = String::from_utf8_lossy(data);
+        let user = json_lite::parse(r#"{"userName":"ann","active":true,"emails":[{"value":"a@x.io","type":"work"}],"name":{"givenName":"Ann"}}"#).expect("valid");
+        if let Ok(filter) = super::scim::filter::parse(&text) {
+            super::scim::filter::matches(&filter, &user);
+        }
+        let _ = super::scim::filter::parse_path(&text);
+        if let Ok(op @ JsonValue::Object(_)) = json_lite::parse(&text) {
+            let mut target = user.clone();
+            let _ = super::scim::patch_apply(&mut target, &op);
         }
     }
 }

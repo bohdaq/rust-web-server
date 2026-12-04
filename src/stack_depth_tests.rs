@@ -319,3 +319,32 @@ fn generator_scanners_on_deep_nesting_and_many_lines() {
         crate::generator::fuzz(&text);
     });
 }
+
+#[test]
+fn ldap_messages_and_filters_nested_deeply() {
+    on_small_stack(|| {
+        // A message of nested constructed elements, and a filter nested past the cap.
+        let mut message = vec![0x30u8, 0x84, 0x00, 0x01, 0x00, 0x00];
+        message.extend(std::iter::repeat_n([0x30u8, 0x80], 30_000).flatten());
+        crate::admin::fuzz::ldap_message(&message);
+        let filter = format!("{}(uid=a){}", "(&".repeat(20_000), ")".repeat(20_000));
+        assert!(crate::admin::ldap::filter::encode(&filter).is_err());
+        crate::admin::fuzz::ldap_message(filter.as_bytes());
+    });
+}
+
+#[test]
+fn scim_filters_and_patches_nested_deeply() {
+    on_small_stack(|| {
+        let nested = format!("{}userName eq \"a\"{}", "(".repeat(20_000), ")".repeat(20_000));
+        assert!(crate::admin::scim::filter::parse(&nested).is_err());
+        let nots = "not (".repeat(20_000);
+        assert!(crate::admin::scim::filter::parse(&nots).is_err());
+        let chain = vec!["userName eq \"a\""; 20_000].join(" and ");
+        assert!(crate::admin::scim::filter::parse(&chain).is_err());
+        let brackets = format!("emails{}", "[type eq \"a\"".repeat(10_000));
+        crate::admin::fuzz::scim(brackets.as_bytes());
+        let deep_value = format!(r#"{{"op":"add","path":"name","value":{}1{}}}"#, "[".repeat(100), "]".repeat(100));
+        crate::admin::fuzz::scim(deep_value.as_bytes());
+    });
+}

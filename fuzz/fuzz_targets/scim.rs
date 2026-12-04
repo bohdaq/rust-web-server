@@ -1,0 +1,8 @@
+//! SCIM filters, PATCH paths and PATCH operations (#105). Must
+//! never panic, loop or recurse without a bound.
+#![no_main]
+use libfuzzer_sys::fuzz_target;
+
+fuzz_target!(|data: &[u8]| {
+    rust_web_server::admin::fuzz::scim(data);
+});
