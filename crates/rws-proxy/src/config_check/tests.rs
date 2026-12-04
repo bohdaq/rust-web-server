@@ -511,3 +511,46 @@ tls_tunnels = ["turn.example.com=10.0.0.5:3478", "nameonly", "x=localhost"]
     assert!(has(&bad.errors, "name=address"), "{:?}", bad.errors);
     assert!(has(&bad.errors, "not an address"), "{:?}", bad.errors);
 }
+
+/// The `rws.config.toml` blocks of a docs page, in order.
+fn page_configs(page: &str) -> Vec<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/content/docs").join(page);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut configs = Vec::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if line.trim_end() == "```toml title=\"rws.config.toml\"" {
+            let body: Vec<&str> = lines.by_ref().take_while(|l| !l.starts_with("```")).collect();
+            configs.push(body.join("\n") + "\n");
+        }
+    }
+    configs
+}
+
+/// Every configuration on the nginx/Caddy migration guide passes the
+/// checks `rws --check` runs (offline: no files or secrets looked up).
+#[test]
+fn the_nginx_caddy_migration_guide_configs_are_valid() {
+    let configs = page_configs("reference/migrating-from-nginx-caddy.md");
+    assert!(configs.len() >= 4, "found only {} configs on the page", configs.len());
+    for (i, config) in configs.iter().enumerate() {
+        let report = check_str_offline(config);
+        // The release binaries have every feature these configs use; this
+        // test's build may not, and that's the only error it lets pass.
+        let errors: Vec<&String> = report.errors.iter().filter(|e| !e.contains("built without the `") && !e.contains("need the `auth` feature")).collect();
+        assert!(errors.is_empty(), "config #{} on the page:\n{config}\n{}", i + 1, report.render("rws.config.toml"));
+    }
+}
+
+#[test]
+fn page_configs_finds_only_titled_toml_blocks() {
+    let configs = page_configs("reference/migrating-from-nginx-caddy.md");
+    assert!(configs.iter().all(|c| !c.contains("server {")), "an nginx block was taken as a config");
+}
+
+/// The extractor's own check: a broken config on the page would be caught.
+#[test]
+fn a_config_with_an_undeclared_upstream_is_reported() {
+    let report = check_str_offline("[[route]]\nname = \"x\"\n[route.action]\ntype = \"proxy\"\nupstream = \"missing\"\n");
+    assert!(!report.errors.is_empty());
+}

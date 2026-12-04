@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Build the library quick start exactly as its page tells a reader to.
+"""Build the projects the docs walk a reader through, exactly as written.
 
-    ci/e2e/library_quick_start.py [page]   (default: the Library Quick Start page)
+    ci/e2e/doc_walkthrough.py [page ...]   (default: every page in PAGES)
 
-Walks the page's fenced blocks in order, in a fresh temporary directory:
+Each page is walked in a fresh temporary directory. A page with a
+`<!-- ci:walkthrough -->` line is walked from there to
+`<!-- /ci:walkthrough -->` (or its end); a page without one, whole. Its
+fenced blocks are taken in order:
 
-- a block with `title="<path>"` (any language but `text`) writes that file
-  into the project, replacing an earlier version;
+- a block with `title="<path>"` (any language but `text`; a path has a `/`
+  or a `.` and no spaces, so `title="Before: axum"` is only a caption)
+  writes that file into the project, replacing an earlier version;
 - in a `bash` block, `cargo new` / `cd` / `cargo add` run (`cargo add
   rust-web-server` becomes a path dependency on this checkout, so the page is
   checked against the code beside it), `cargo run` builds and starts the app,
@@ -15,7 +19,7 @@ Walks the page's fenced blocks in order, in a fresh temporary directory:
 - the `text title="Output"` block after a bash block with `curl` lines must
   equal what those lines printed.
 
-Every `##` step ends with `cargo build` if it changed a file and ran
+Every step (a `##` or `###` heading) ends with `cargo build` if it changed a file and ran
 nothing, so each step compiles on its own, not just the last. Extra cargo
 flags (e.g. `--ignore-rust-version` on an older toolchain) come from
 QUICK_START_CARGO_FLAGS; CARGO_TARGET_DIR is honoured.
@@ -31,7 +35,12 @@ import tempfile
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PAGE = os.path.join(ROOT, "docs/src/content/docs/getting-started/library-quick-start.md")
+DOCS = os.path.join(ROOT, "docs/src/content/docs")
+PAGES = [
+    "getting-started/library-quick-start.md",
+    "reference/migrating-from-axum.md",
+    "reference/migrating-from-actix.md",
+]
 FLAGS = shlex.split(os.environ.get("QUICK_START_CARGO_FLAGS", ""))
 PORT = 7878
 
@@ -41,15 +50,22 @@ def fail(message):
     sys.exit(1)
 
 
+def is_path(title):
+    return bool(title) and " " not in title and ("/" in title or "." in title)
+
+
 def blocks(text):
     """(step heading, language, title, body) for every fenced block."""
+    if "<!-- ci:walkthrough -->" in text:
+        text = text.split("<!-- ci:walkthrough -->", 1)[1].split("<!-- /ci:walkthrough -->", 1)[0]
     step, out = "", []
     lines = text.splitlines()
     i = 0
     while i < len(lines):
         line = lines[i]
-        if line.startswith("## "):
-            step = line[3:].strip()
+        heading = re.match(r"^#{2,3} (.+)$", line)
+        if heading:
+            step = heading.group(1).strip()
         m = re.match(r"^```(\w*)(.*)$", line)
         if m:
             lang, rest = m.group(1), m.group(2)
@@ -106,15 +122,15 @@ class Project:
             self.server = None
 
 
-def main():
-    page = sys.argv[1] if len(sys.argv) > 1 else PAGE
+def walk(page):
+    print(f"══ {os.path.relpath(page, ROOT)}", flush=True)
     work = tempfile.mkdtemp(prefix="rws-quick-start-")
     project = Project(work)
     pending_output = None  # what the last bash block's curl lines printed
     changed, ran = False, False
     step = None
     all_blocks = blocks(open(page).read())
-    if not any(title for _, _, title, _ in all_blocks):
+    if not any(is_path(title) for _, lang, title, _ in all_blocks if lang != "text"):
         fail(f"{page} has no files")
     try:
         for block_step, lang, title, body in all_blocks:
@@ -132,7 +148,7 @@ def main():
                 pending_output = None
                 continue
             pending_output = None
-            if title:
+            if is_path(title):
                 path = os.path.join(project.cwd, title)
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "w") as f:
@@ -140,7 +156,7 @@ def main():
                 print(f"   wrote {title}")
                 changed = True
                 continue
-            if lang not in ("bash", "sh"):
+            if title or lang not in ("bash", "sh"):
                 continue
             printed = []
             for line in body.splitlines():
@@ -175,7 +191,13 @@ def main():
             project.cargo("build")
     finally:
         project.stop()
-    print("library quick start: every step builds, answers as shown, and its tests pass")
+    print(f"ok: {os.path.relpath(page, ROOT)}: every step builds, answers as shown, and its tests pass")
+
+
+def main():
+    pages = sys.argv[1:] or [os.path.join(DOCS, p) for p in PAGES]
+    for page in pages:
+        walk(page)
 
 
 if __name__ == "__main__":

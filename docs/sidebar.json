@@ -620,6 +620,18 @@
         "link": "/reference/migrating-18/"
       },
       {
+        "label": "From axum",
+        "link": "/reference/migrating-from-axum/"
+      },
+      {
+        "label": "From actix-web",
+        "link": "/reference/migrating-from-actix/"
+      },
+      {
+        "label": "From nginx or Caddy",
+        "link": "/reference/migrating-from-nginx-caddy/"
+      },
+      {
         "label": "Architecture",
         "link": "/reference/architecture/"
       },
