@@ -155,3 +155,7 @@ services:
 :::note[SIGHUP hot-reload inside Docker]
 Send `docker kill --signal=SIGHUP <container>` to reload TLS certificates, CORS rules, rate limits, and log format without restarting the container. The server's `/admin/config/reload` endpoint does the same over HTTP.
 :::
+
+## Hosting platforms
+
+To ship an app built on the library to Fly.io, Cloud Run, Railway or Render, see [Fly.io, Cloud Run, Railway, Render](/deployment/platforms/): one Dockerfile for any library app and each platform's file.

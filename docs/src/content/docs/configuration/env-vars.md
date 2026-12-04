@@ -17,7 +17,7 @@ order.
 | Variable | Default | Type | Description |
 |----------|---------|------|-------------|
 | `RWS_CONFIG_IP` | `0.0.0.0` | string | IP address the server binds to. `0.0.0.0` makes the server reachable from any interface, including inside containers and Kubernetes pods. Override to `127.0.0.1` for local-only development. |
-| `RWS_CONFIG_PORT` | `7878` | integer | TCP port the server listens on. |
+| `RWS_CONFIG_PORT` | `7878` (or `PORT`) | integer | TCP port the server listens on. When unset, `PORT` — the variable hosting platforms set — is used if it's a port number (since 18.41.0); see [Fly.io, Cloud Run, Railway, Render](/deployment/platforms/). |
 | `RWS_CONFIG_THREAD_COUNT` | `200` | integer | Size of the worker thread pool (synchronous HTTP/1.1 build only). |
 | `RWS_CONFIG_REQUEST_ALLOCATION_SIZE_IN_BYTES` | `10000` | integer | Size in bytes of each individual socket read. Bodies larger than this are accumulated across multiple reads automatically (as long as `Content-Length` is present) — this tunes read-syscall chunk size, not the maximum accepted body size. |
 | `RWS_CONFIG_SERVE_DOTFILES` | `false` | boolean | Serve files and directories whose name starts with `.` (`.git/`, `.env`). Off by default since 17.113.1; `.well-known/` is always served. Read at startup. |

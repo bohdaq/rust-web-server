@@ -311,7 +311,7 @@ Plan and gap review for developers and enterprises: [ADOPTION.md](ADOPTION.md) (
 - **#97** ✅ *Unreleased: `getting-started/library-quick-start.md`, built step by step by `ci/e2e/doc_walkthrough.py` in CI, linked from the front page.* **Library quick start** — `cargo add` → route → database → template → test, run by CI.
 - **#98** ✅ *Unreleased: `reference/migrating-from-axum.md`, `migrating-from-actix.md` (ports built and run by `ci/e2e/doc_walkthrough.py`), `migrating-from-nginx-caddy.md` (every config checked by a test).* **Migration guides** — from axum and actix; nginx / Caddy config to `rws.config.toml`.
 - **#99** **README for two audiences** — library first, server second.
-- **#100** **Deploy recipes** — Fly.io, Cloud Run, Railway, Render; a Dockerfile template for library apps.
+- **#100** ✅ *Unreleased: `deployment/platforms.md` — one Dockerfile plus `fly.toml`, `railway.json`, `render.yaml` and the Cloud Run command; the project and image built and run on each platform's port by `ci/e2e/doc_walkthrough.py`; rws listens on `PORT` when `RWS_CONFIG_PORT` is unset.* **Deploy recipes** — Fly.io, Cloud Run, Railway, Render; a Dockerfile template for library apps.
 - **#101** **Deprecation policy** in the support policy.
 
 **Done when:** docs.rs shows every feature's items; the quick start and each recipe's Dockerfile build in CI.

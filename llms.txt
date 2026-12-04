@@ -171,6 +171,7 @@ Use it as:
 ## Deployment
 
 - [Docker](https://rws8.tech/docs/deployment/docker.md): Build and run rust-web-server in a minimal Docker container using multi-stage builds.
+- [Fly.io, Cloud Run, Railway, Render](https://rws8.tech/docs/deployment/platforms.md): Ship an app built on the rws library to a hosting platform — one Dockerfile, and the config file each platform reads.
 - [Kubernetes](https://rws8.tech/docs/deployment/kubernetes.md): Deploy rust-web-server on Kubernetes with health probes, metrics scraping, graceful shutdown, and autoscaling.
 - [Kubernetes Ingress](https://rws8.tech/docs/deployment/kubernetes-ingress.md): Use KubernetesIngressWatcher and IngressRouter to dynamically route traffic from Kubernetes Ingress rules.
 - [Kubernetes Gateway API](https://rws8.tech/docs/deployment/kubernetes-gateway-api.md): rws as a Kubernetes Gateway API controller — every route kind, the standard-channel extended features, shared and provisioned modes, and how to install it.

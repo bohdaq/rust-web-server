@@ -543,6 +543,10 @@
         "link": "/deployment/docker/"
       },
       {
+        "label": "Fly.io, Cloud Run, Railway, Render",
+        "link": "/deployment/platforms/"
+      },
+      {
         "label": "Kubernetes",
         "link": "/deployment/kubernetes/"
       },

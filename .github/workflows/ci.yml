@@ -486,7 +486,7 @@ jobs:
       - name: Starters build and pass their own tests against this checkout, then with rws gen output
         if: matrix.check == 'starters'
         run: RWS_BIN=target/debug/rws ci/e2e/starters.sh
-      - name: The pages that build a project (Library Quick Start, migration guides), built and run step by step as written
+      - name: The pages that build a project (Library Quick Start, migration guides, deploy recipes and their image), built and run step by step as written
         if: matrix.check == 'doc-walkthroughs'
         run: ci/e2e/doc_walkthrough.py
       - name: Tower interop — tonic-health over h2c (grpcurl) and a tower-http layer

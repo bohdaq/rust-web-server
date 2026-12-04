@@ -296,6 +296,21 @@ pub fn bootstrap() {
     crate::server_config::invalidate();
 }
 
+/// The variable hosting platforms (Fly.io, Cloud Run, Railway, Render, Heroku)
+/// use to tell an app which port to listen on.
+pub const PLATFORM_PORT: &str = "PORT";
+
+/// The port used when `RWS_CONFIG_PORT` isn't set: `platform_port` (the
+/// value of `PORT`) when it is a port number from 1 to 65535, otherwise
+/// [`Config::RWS_CONFIG_PORT_DEFAULT_VALUE`]. `RWS_CONFIG_PORT`, the config
+/// file and `--port` all take precedence over `PORT`.
+pub fn default_port(platform_port: Option<&str>) -> String {
+    match platform_port.map(str::trim).and_then(|p| p.parse::<u16>().ok()) {
+        Some(port) if port > 0 => port.to_string(),
+        _ => Config::RWS_CONFIG_PORT_DEFAULT_VALUE.to_string(),
+    }
+}
+
 pub fn set_default_values() {
     startup_note!("  Initializing default values");
 
@@ -310,8 +325,13 @@ pub fn set_default_values() {
 
     let is_var_set = env::var(Config::RWS_CONFIG_PORT).is_ok();
     if !is_var_set {
-        env::set_var(Config::RWS_CONFIG_PORT, Config::RWS_CONFIG_PORT_DEFAULT_VALUE);
-        startup_note!("    Default value  for '{}' is '{}'", Config::RWS_CONFIG_PORT, Config::RWS_CONFIG_PORT_DEFAULT_VALUE);
+        let port = default_port(env::var(PLATFORM_PORT).ok().as_deref());
+        env::set_var(Config::RWS_CONFIG_PORT, &port);
+        if port == Config::RWS_CONFIG_PORT_DEFAULT_VALUE {
+            startup_note!("    Default value  for '{}' is '{}'", Config::RWS_CONFIG_PORT, port);
+        } else {
+            startup_note!("    '{}' is '{}', taken from '{}'", Config::RWS_CONFIG_PORT, port, PLATFORM_PORT);
+        }
     } else {
         startup_note!("    There is an environment variable  for '{}', default value won't be set", Config::RWS_CONFIG_PORT);
     }

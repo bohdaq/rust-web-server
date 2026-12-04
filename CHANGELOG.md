@@ -30,6 +30,23 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   directives to `rws.config.toml`, and a test checks every configuration on
   it as `rws --check` does.
 
+- **Deploy recipes** (#100):
+  [Fly.io, Cloud Run, Railway, Render](https://rws8.tech/deployment/platforms/)
+  for apps built on the library — one `Dockerfile` (cached release build,
+  distroless non-root runtime, the binary outside the served directory,
+  `templates/`, `migrations/` and `static/` copied when present) and each
+  platform's file (`fly.toml`, `railway.json`, `render.yaml`, the Cloud Run
+  command). CI builds the page's project and image as written, and runs the
+  image on each platform's port.
+
+### Changed
+
+- **`PORT` is the listening port when `RWS_CONFIG_PORT` isn't set** (#100):
+  hosting platforms (Fly.io, Cloud Run, Railway, Render, Heroku) tell an app
+  its port in `PORT`. `RWS_CONFIG_PORT`, the config file and `--port` still
+  take precedence; a `PORT` that isn't a port number is ignored. Before, an
+  app on such a platform had to copy `PORT` into `RWS_CONFIG_PORT`.
+
 ## 18.40.0 — 2026-12-02
 
 ### Added
