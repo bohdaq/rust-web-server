@@ -201,6 +201,7 @@ Use it as:
 - [Benchmarks](https://rws8.tech/docs/reference/benchmarks.md): rws compared with Caddy and nginx on static files and reverse proxying, and how to reproduce the numbers.
 - [rws vs nginx vs Caddy](https://rws8.tech/docs/reference/compare.md): rws compared with nginx, Caddy, Traefik, axum and actix-web: certificates, config, HTTP/3, load balancing, auth, Kubernetes and speed, with sources.
 - [Roadmap](https://rws8.tech/docs/reference/roadmap.md): What is still planned for rust-web-server, what shipped from earlier versions of this page, and where the full ordered list of open work lives.
+- [Module maturity](https://rws8.tech/docs/reference/maturity.md): Which parts of rws are production and which are preview, and what checks each one in CI — conformance suites, real implementations, end-to-end tests.
 - [Support policy](https://rws8.tech/docs/reference/support-policy.md): Which rws releases get fixes and for how long, the long-term-support (LTS) lines, how deprecations work, security response targets and how fixes are released.
 
 ## Optional

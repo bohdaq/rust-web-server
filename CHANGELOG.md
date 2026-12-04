@@ -74,6 +74,18 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
     publishing to scorecard.dev and code scanning; a README badge.
   - Release artifacts' attestations are SLSA v1 provenance; the docs show
     how to verify each.
+- **Module maturity tiers** (#106):
+  [a new page](https://rws8.tech/reference/maturity/), also shown on
+  the docs home, marks each module **production** or **preview** with what
+  checks it in CI — conformance suites (h2spec, Gateway API, MCP, A2A TCK),
+  real implementations (Pebble, Keycloak, tonic, HAProxy, rsyslog,
+  Prometheus, the OpenTelemetry Collector, PostgreSQL, MySQL) or tests of
+  its own — and what it takes to move to production. Preview: SAML and the
+  OAuth authorization server, MCP 2026-07-28 and Tasks, the MCP gateway,
+  the LLM proxy, cloud storage backends, the mailer, scheduler, channels,
+  events, i18n and webhooks, WASM plugins and the `wasi:http` component,
+  the Kubernetes operator framework, mesh, API helpers and Ingress watcher,
+  Gateway API experimental-channel features.
 - **Logs for security monitoring, completed** (#102):
   - **`log_format = "cef"`**: access-log lines in ArcSight Common Event
     Format for SIEMs — Signature ID the status, Name the reason phrase,
@@ -103,6 +115,10 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   state.
 
 ### Changed
+
+- The support policy's deprecation rules cover production modules;
+  preview modules can change incompatibly in a minor release, listed under
+  Changed with what to do ([module maturity](https://rws8.tech/reference/maturity/)).
 
 - **`PORT` is the listening port when `RWS_CONFIG_PORT` isn't set** (#100):
   hosting platforms (Fly.io, Cloud Run, Railway, Render, Heroku) tell an app
