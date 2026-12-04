@@ -5,7 +5,7 @@ description: Build a web app with rust-web-server as a library in five steps —
 
 This page builds a small notes app with rws as a Rust library: one dependency, a typed route, a table in SQLite, an HTML page rendered with Tera, and tests that need no socket. It takes about ten minutes, most of it the first compile.
 
-CI builds this page as written: `ci/e2e/library_quick_start.py` takes every file and command below, builds after each step, runs the `curl` lines against the running app and runs the tests. If a step here stops working, CI fails.
+CI builds this page as written: `ci/e2e/doc_walkthrough.py` takes every file and command below, builds after each step, runs the `curl` lines against the running app and runs the tests. If a step here stops working, CI fails.
 
 You need Rust 1.99 or newer ([rustup](https://rustup.rs)) and a C compiler (`cc`; on Debian/Ubuntu `build-essential`, on macOS the Xcode command-line tools).
 

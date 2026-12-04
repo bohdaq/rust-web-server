@@ -42,8 +42,8 @@ ci/e2e/otlp.sh target/debug/rws <otelcol-contrib-binary>
 ci/e2e/proxy_policies.sh target/debug/rws
 #   PROXY protocol v1/v2 behind HAProxy, plain and TLS listeners
 ci/e2e/proxy_protocol.sh target/debug/rws "$(command -v haproxy)"
-#   The Library Quick Start page, built and run step by step as written (QUICK_START_CARGO_FLAGS=--ignore-rust-version on an older toolchain)
-ci/e2e/library_quick_start.py
+#   Pages that build a project (Library Quick Start, axum/actix-web migration guides), built and run step by step as written (QUICK_START_CARGO_FLAGS=--ignore-rust-version on an older toolchain)
+ci/e2e/doc_walkthrough.py
 #   MCP conformance (official suite via npx, CI workflow mcp-conformance.yml); known failures in ci/mcp-conformance-baseline.yml
 ci/e2e/mcp_conformance.sh target/debug/examples/mcp_conformance ci/mcp-conformance-baseline.yml
 

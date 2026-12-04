@@ -68,9 +68,14 @@ crate is the framework and the front door in one: routes and middleware in
 Rust, plus automatic certificates, HTTP/3 and the proxy, so a Rust service
 can ship as one binary. Pick axum for the Tower ecosystem, actix-web for
 its maturity and community; rws when you want one less process.
+Moving over: [from axum](/reference/migrating-from-axum/) (mount the
+unported router inside the rws app) and
+[from actix-web](/reference/migrating-from-actix/) (rws in front, forwarding
+what isn't ported yet).
 
 ## Moving from nginx or Caddy
 
+- [Migrating from nginx or Caddy](/reference/migrating-from-nginx-caddy/): server blocks and Caddyfiles to `rws.config.toml`, directive by directive
 - [Quick start](/getting-started/quick-start/): static files and a proxy in five minutes
 - [Automatic HTTPS](/features/acme/)
 - [Config-driven proxy](/proxy/config-driven/)

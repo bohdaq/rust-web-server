@@ -14,10 +14,21 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   an app with rws as a library in five steps — `cargo add` with the `web`
   preset, a typed route, an SQLite table with `#[derive(Model)]` and a
   migration, a Tera page, and `TestDb` + `TestClient` tests. CI builds it as
-  written (`ci/e2e/library_quick_start.py`, job `e2e (library-quick-start)`):
+  written (`ci/e2e/doc_walkthrough.py`, job `e2e (doc-walkthroughs)`):
   every file and command on the page, a build after each step, the `curl`
   lines against the running app compared with the output the page shows, and
   the tests. Linked from the site's front page.
+
+- **Migration guides** (#98):
+  [from axum](https://rws8.tech/reference/migrating-from-axum/),
+  [from actix-web](https://rws8.tech/reference/migrating-from-actix/) and
+  [from nginx or Caddy](https://rws8.tech/reference/migrating-from-nginx-caddy/).
+  The axum and actix-web guides map every concept and end with a port step
+  by step: an axum router mounted inside the rws app with the `tower`
+  feature, or rws in front of the actix-web process with `ReverseProxy`;
+  CI builds and runs both ports as written. The nginx/Caddy guide maps
+  directives to `rws.config.toml`, and a test checks every configuration on
+  it as `rws --check` does.
 
 ## 18.40.0 — 2026-12-02
 
