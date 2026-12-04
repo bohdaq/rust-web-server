@@ -23,6 +23,7 @@ Use it as:
 ## Getting Started
 
 - [Quick Start](https://rws8.tech/docs/getting-started/quick-start.md): Four paths to a running rust-web-server in under five minutes — static files, a first route, a config-driven proxy, and automatic HTTPS.
+- [Library Quick Start](https://rws8.tech/docs/getting-started/library-quick-start.md): Build a web app with rust-web-server as a library in five steps — cargo add, a route, an SQLite database, an HTML template and a test.
 - [Examples](https://rws8.tech/docs/getting-started/examples.md): Runnable example apps in the repository — a first route, a JSON API, a static site, a reverse proxy, server-sent events, streamed uploads and MCP servers — each with its own test.
 - [AI coding agents](https://rws8.tech/docs/getting-started/ai-agents.md): Starters, an agent skill, and per-release llms.txt so Claude Code, Codex, Cursor and Copilot write correct rust-web-server code.
 - [Installation](https://rws8.tech/docs/getting-started/installation.md): How to install rust-web-server as a library crate, as a standalone binary, or from source — including feature flags and MSRV.
