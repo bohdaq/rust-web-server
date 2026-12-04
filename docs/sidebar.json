@@ -575,6 +575,10 @@
         "link": "/deployment/observability/"
       },
       {
+        "label": "Datadog, Splunk, Elastic, New Relic",
+        "link": "/deployment/observability-recipes/"
+      },
+      {
         "label": "Admin API",
         "link": "/deployment/admin/"
       },
