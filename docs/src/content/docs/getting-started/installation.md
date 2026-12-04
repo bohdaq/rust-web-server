@@ -16,7 +16,7 @@ rustc --version   # should print 1.99.0 or newer
 
 ## As a library crate
 
-Add `rust-web-server` to your `Cargo.toml`:
+Add `rust-web-server` to your `Cargo.toml` (the [Library Quick Start](/getting-started/library-quick-start/) takes it from there to a tested app):
 
 ```bash
 cargo add rust-web-server

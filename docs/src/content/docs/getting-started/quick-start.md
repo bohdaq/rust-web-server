@@ -79,7 +79,7 @@ rws --tls-cert-file=cert.pem --tls-key-file=key.pem
 
 ## Path 2 — First route (library)
 
-Use `rust-web-server` as a Rust library crate and define your own handlers.
+Use `rust-web-server` as a Rust library crate and define your own handlers. For a whole app — a route, an SQLite table, an HTML page and a test, built step by step — follow the [Library Quick Start](/getting-started/library-quick-start/).
 
 ### 1. Add dependencies
 

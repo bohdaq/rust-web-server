@@ -7,6 +7,10 @@
         "link": "/getting-started/quick-start/"
       },
       {
+        "label": "Library Quick Start",
+        "link": "/getting-started/library-quick-start/"
+      },
+      {
         "label": "Examples",
         "link": "/getting-started/examples/"
       },
@@ -233,12 +237,10 @@
         "label": "Server-Sent Events",
         "link": "/features/sse/"
       },
-
       {
         "label": "Channels",
         "link": "/features/channels/"
       },
-
       {
         "label": "Events",
         "link": "/features/events/"

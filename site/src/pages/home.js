@@ -278,7 +278,7 @@ export async function render() {
         <div>
           <h2 id="lib-title" class="section-title">When config isn't enough, it's a crate</h2>
           <p class="section-lead">The same engine is <code>rust-web-server</code> on crates.io: routes with typed extractors, one <code>Middleware</code> trait, an MCP server, OAuth, OIDC and SAML, an async ORM and background jobs, without hyper, Tower or Axum underneath.</p>
-          <a class="text-link" href="/docs/building-apps/overview/">Build an app ${unsafeHTML(icon("arrow-right"))}</a>
+          <a class="text-link" href="/docs/getting-started/library-quick-start/">Build an app in five steps ${unsafeHTML(icon("arrow-right"))}</a>
         </div>
         <div>${library}</div>
       </section>

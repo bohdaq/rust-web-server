@@ -5,6 +5,20 @@ a major version means a breaking change — see
 [Migrating to 18.0](https://rws8.tech/reference/migrating-18/) for the next one.
 Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-server/releases).
 
+## Unreleased
+
+### Added
+
+- **Library Quick Start** (#97):
+  [a new page](https://rws8.tech/getting-started/library-quick-start/) builds
+  an app with rws as a library in five steps — `cargo add` with the `web`
+  preset, a typed route, an SQLite table with `#[derive(Model)]` and a
+  migration, a Tera page, and `TestDb` + `TestClient` tests. CI builds it as
+  written (`ci/e2e/library_quick_start.py`, job `e2e (library-quick-start)`):
+  every file and command on the page, a build after each step, the `curl`
+  lines against the running app compared with the output the page shows, and
+  the tests. Linked from the site's front page.
+
 ## 18.40.0 — 2026-12-02
 
 ### Added

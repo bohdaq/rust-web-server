@@ -307,8 +307,8 @@ Rws as a Rails/Spring-class framework built agent-first: the app explains itself
 
 Plan and gap review for developers and enterprises: [ADOPTION.md](ADOPTION.md) (2026-11-04).
 
-- **#96** **docs.rs and feature presets** — every feature's items on docs.rs; presets (`web`, `api`, `proxy`, `full`) with compile times.
-- **#97** **Library quick start** — `cargo add` → route → database → template → test, run by CI.
+- **#96** ✅ *released in 18.32.0 (presets `web`, `api`, `proxy`, `full`; docs.rs with every feature's items, labelled).* **docs.rs and feature presets** — every feature's items on docs.rs; presets (`web`, `api`, `proxy`, `full`) with compile times.
+- **#97** ✅ *Unreleased: `getting-started/library-quick-start.md`, built step by step by `ci/e2e/library_quick_start.py` in CI, linked from the front page.* **Library quick start** — `cargo add` → route → database → template → test, run by CI.
 - **#98** **Migration guides** — from axum and actix; nginx / Caddy config to `rws.config.toml`.
 - **#99** **README for two audiences** — library first, server second.
 - **#100** **Deploy recipes** — Fly.io, Cloud Run, Railway, Render; a Dockerfile template for library apps.
