@@ -38,6 +38,8 @@ ci/e2e/grpc.sh target/debug/rws ci/e2e/grpc/target/release/server ci/e2e/grpc/ta
 ci/e2e/native_histograms.sh target/debug/rws <prometheus-binary>
 #   OTLP metrics + traces into a real collector (gh release download v0.162.0 --repo open-telemetry/opentelemetry-collector-releases, otelcol-contrib)
 ci/e2e/otlp.sh target/debug/rws <otelcol-contrib-binary>
+#   Collector recipes for Datadog, Splunk, Elastic, New Relic: each config validated and run against a stand-in vendor API
+python3 ci/e2e/observability_recipes.py target/debug/rws <otelcol-contrib-binary>
 #   Upstream weights, sticky cookie, retries, circuit breaker and rws_upstream_* metrics (Python backends)
 ci/e2e/proxy_policies.sh target/debug/rws
 #   Upgrade from the previous release and roll back (CI uses the latest published release's Linux binary)

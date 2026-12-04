@@ -9,6 +9,14 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Added
 
+- **Observability recipes** (#107):
+  [a new page](https://rws8.tech/deployment/observability-recipes/) has an
+  OpenTelemetry Collector config for Datadog, Splunk (HEC), Elastic and New
+  Relic that takes rws's OTLP metrics, traces and access logs to the
+  vendor. CI validates each config with otelcol-contrib and runs it with
+  rws against a stand-in of the vendor's API, checking every signal arrives
+  with the vendor's auth header (`ci/e2e/observability_recipes.py`).
+
 - **Library Quick Start** (#97):
   [a new page](https://rws8.tech/getting-started/library-quick-start/) builds
   an app with rws as a library in five steps — `cargo add` with the `web`

@@ -28,7 +28,7 @@ release or two.
 | Admin API, `rws ctl`, admin UI, audit log | Production | The binary end to end; headless Chromium for the UI (`admin.sh`, `admin_ui.sh`) |
 | Replicas through Redis (`[cluster]`), fleet config pull | Production | A real Redis; signed configs over HTTP (`cluster.sh`, `fleet.sh`) |
 | Upgrades and rollback | Production | The latest release beside this build (`upgrade.sh`) |
-| Metrics, OTLP metrics, traces and logs | Production | **Prometheus 3** scraping native histograms; the **OpenTelemetry Collector** (`native_histograms.sh`, `otlp.sh`) |
+| Metrics, OTLP metrics, traces and logs | Production | **Prometheus 3** scraping native histograms; the **OpenTelemetry Collector**, and its Datadog, Splunk, Elastic and New Relic exporters against stand-in APIs (`native_histograms.sh`, `otlp.sh`, `observability_recipes.py`) |
 | Access log, syslog (UDP, TCP, TLS), CEF | Production | logrotate-style reopen and rotation; **rsyslog** over TLS with client certificates (`access_log.sh`, `syslog_tls.sh`) |
 | WAF, rate limits, IP filters, request mirroring, authorization (relationships) | Production | Attacks and policies against the binary (`waf.sh`, `mirror.sh`, `authz.sh`) |
 | OIDC sign-in, forward-auth, JWT and basic auth | Production | **Keycloak** (`oidc.sh`) |

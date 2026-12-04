@@ -179,6 +179,7 @@ Use it as:
 - [Using the Kubernetes API](https://rws8.tech/docs/deployment/kubernetes-api.md): ConfigMaps and Secrets kept current by a watch, k8s:// secret references, service discovery from EndpointSlices, and leader election — the k8s feature.
 - [Operators](https://rws8.tech/docs/deployment/kubernetes-operators.md): Controllers with reconcile, requeue, finalizers and status; admission and conversion webhooks; CRDs and RBAC from Rust types; tests against a real API server.
 - [Observability](https://rws8.tech/docs/deployment/observability.md): Metrics, structured logs, distributed tracing, and health endpoints for rust-web-server.
+- [Datadog, Splunk, Elastic, New Relic](https://rws8.tech/docs/deployment/observability-recipes.md): Send rws's metrics, traces and access logs to Datadog, Splunk, Elastic or New Relic through an OpenTelemetry Collector — a config for each, checked in CI.
 - [Admin API](https://rws8.tech/docs/deployment/admin.md): Inspect and change a running rws on a listener of its own, behind a bearer token, never on the public routes.
 - [Several replicas](https://rws8.tech/docs/deployment/cluster.md): Run rws on several machines behind a load balancer and keep the blocklist, maintenance mode, drained backends, flags and cache purges in sync through Redis.
 - [High availability and upgrades](https://rws8.tech/docs/deployment/upgrades.md): Run rws without a single point of failure, know where its state lives and how to back it up, and upgrade or roll back one replica at a time.

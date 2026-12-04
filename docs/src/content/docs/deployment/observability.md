@@ -57,7 +57,7 @@ Config-file proxies export `rws_upstream_requests_total`, `rws_upstream_request_
 
 ### OTLP metrics export
 
-`http.server.request.duration` can also be pushed to an OpenTelemetry Collector (or any OTLP/HTTP endpoint: Grafana Cloud, Honeycomb, Datadog's OTLP intake) — the same data `/metrics` serves, so the two never disagree. The `rws` binary starts the exporter when an endpoint is set:
+`http.server.request.duration` can also be pushed to an OpenTelemetry Collector (or any OTLP/HTTP endpoint: Grafana Cloud, Honeycomb, Datadog's OTLP intake) — the same data `/metrics` serves, so the two never disagree. For Datadog, Splunk, Elastic and New Relic, see the [collector recipes](/deployment/observability-recipes/). The `rws` binary starts the exporter when an endpoint is set:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318   # metrics go to /v1/metrics, spans to /v1/traces

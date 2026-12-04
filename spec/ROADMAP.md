@@ -348,7 +348,7 @@ Plan and gap review for developers and enterprises: [ADOPTION.md](ADOPTION.md) (
 - **#104** ✅ *Unreleased: `deployment/upgrades.md` — topologies, state locations and backups, a restore drill, rolling upgrade, version skew, rollback, disaster recovery; `ci/e2e/upgrade.sh` (job `e2e (upgrade)`) runs the latest release beside the PR's build, drains it on SIGTERM, verifies the shared audit log with both and rolls back.* **HA/DR and upgrade runbook** — with an N-1 → N compatibility e2e.
 - **#105** **SCIM and LDAP for admin users**, admin roles scoped per host.
 - **#106** ✅ *Unreleased: `reference/maturity.md` — a tier and what checks it in CI for every module, the criteria for production; embedded on the docs home (`site/src/docs/layout.js`); the support policy's deprecation rules cover production modules.* **Module maturity tiers** — production / preview per module, with conformance status, on the docs home.
-- **#107** **Observability recipes** — Datadog, Splunk, Elastic, New Relic.
+- **#107** ✅ *Unreleased: `deployment/observability-recipes.md` — an OpenTelemetry Collector config per vendor; `ci/e2e/observability_recipes.py` validates each with otelcol-contrib 0.162.0 and runs it with rws, checking that metrics, traces and logs reach the vendor's API paths with its auth header.* **Observability recipes** — Datadog, Splunk, Elastic, New Relic.
 
 **Done when:** `ci/e2e/otlp.sh` receives logs; a release build reproduces bit for bit; the compatibility e2e passes from the previous release to this one. Non-code items (second maintainer, independent audit, commercial support) are listed in [ADOPTION.md](ADOPTION.md#outside-the-code).
 
