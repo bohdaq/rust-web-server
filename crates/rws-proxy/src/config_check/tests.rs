@@ -87,6 +87,22 @@ fn log_privacy_and_syslog_settings_are_checked() {
     }
 }
 
+/// 18.41.0: CEF lines and syslog over TLS.
+#[test]
+fn cef_and_tls_syslog_settings_are_checked() {
+    let good = check_str("log_format = \"cef\"\naccess_log_syslog = \"tls://logs.example\"\n");
+    assert!(good.is_ok(), "{:?}", good);
+    let bad = check_str("log_format = \"leef\"\n");
+    assert!(has(&bad.errors, "\"cef\""), "{:?}", bad.errors);
+    #[cfg(feature = "http2")]
+    {
+        let bad = check_str("access_log_syslog = \"tls://logs.example\"\naccess_log_syslog_ca_file = \"/nonexistent/ca.pem\"\naccess_log_syslog_client_key_file = \"/nonexistent/client.key\"\n");
+        for needle in ["access_log_syslog_ca_file", "both its certificate and key"] {
+            assert!(has(&bad.errors, needle), "missing {needle}: {:?}", bad.errors);
+        }
+    }
+}
+
 #[test]
 fn runtime_is_shared_or_per_core() {
     assert!(check_str("runtime = \"per-core\"\n").errors.is_empty());

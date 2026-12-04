@@ -89,7 +89,8 @@ impl Config {
     /// For local development you can override to `127.0.0.1` via env var or config file.
     pub const RWS_CONFIG_IP_DEFAULT_VALUE: &'static str = "0.0.0.0";
 
-    /// Log format: `"combined"` (default, Combined Log Format) or `"json"` (structured JSON).
+    /// Log format: `"json"` (default, structured JSON), `"combined"` (Combined Log Format),
+    /// `"cef"` (Common Event Format, since 18.41.0) or `"off"`.
     pub const RWS_CONFIG_LOG_FORMAT: &'static str = "RWS_CONFIG_LOG_FORMAT";
     pub const RWS_CONFIG_LOG_FORMAT_DEFAULT_VALUE: &'static str = "json";
 

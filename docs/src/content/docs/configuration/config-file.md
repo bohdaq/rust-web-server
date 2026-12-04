@@ -270,7 +270,7 @@ retention_days   = 30                        # 1–90
 ## Other settings
 
 ```toml
-log_format              = "json"     # RWS_CONFIG_LOG_FORMAT: "json" (default) | "combined" | "off"
+log_format              = "json"     # RWS_CONFIG_LOG_FORMAT: "json" (default) | "combined" | "cef" | "off"
 watch                   = true       # RWS_CONFIG_WATCH: reload when this file or a certificate changes (default false)
 proxy_protocol          = true       # RWS_CONFIG_PROXY_PROTOCOL: connections start with a PROXY protocol header (default false)
 tls_tunnels             = ["turn.example.com=127.0.0.1:3478"]  # RWS_CONFIG_TLS_TUNNELS: these names on 443 go to a local TCP service (see HTTPS/TLS)
@@ -281,7 +281,10 @@ access_log_anonymize_ip = "truncate" # RWS_CONFIG_ACCESS_LOG_ANONYMIZE_IP: "off"
 access_log_ip_hash_secret = "…"      # RWS_CONFIG_ACCESS_LOG_IP_HASH_SECRET: the key for "hash"
 log_redact_query        = ["token", "api_key"]  # RWS_CONFIG_LOG_REDACT_QUERY: these query values logged as REDACTED
 log_redact_headers      = ["x-api-key"]         # RWS_CONFIG_LOG_REDACT_HEADERS: these header values logged as REDACTED
-access_log_syslog       = "udp://127.0.0.1:514" # RWS_CONFIG_ACCESS_LOG_SYSLOG: also to syslog (udp://, tcp://, unix:///dev/log)
+access_log_syslog       = "udp://127.0.0.1:514" # RWS_CONFIG_ACCESS_LOG_SYSLOG: also to syslog (udp://, tcp://, tls://, unix:///dev/log)
+access_log_syslog_ca_file = "/etc/rws/syslog-ca.pem"   # RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE: tls:// roots instead of the WebPKI roots
+access_log_syslog_client_cert_file = "/etc/rws/syslog-client.pem"  # RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE: tls:// client certificate
+access_log_syslog_client_key_file  = "/etc/rws/syslog-client.key"  # RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE: its key
 access_log_syslog_facility = "local0"           # RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY: default local0
 min_free_disk           = "2G"       # RWS_CONFIG_MIN_FREE_DISK: stop writing the access log / disk cache below this free (or "5%"); default max(1%, 1G); "0" = off
 max_body_size_in_bytes  = 10485760   # RWS_CONFIG_MAX_BODY_SIZE_IN_BYTES: 413 above this; 0 = unlimited

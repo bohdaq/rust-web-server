@@ -1,9 +1,10 @@
 //! Access-log lines to a syslog server (18.28.0, #102): RFC 5424 messages
-//! over UDP, TCP (octet-counting framing, RFC 6587 §3.4.1) or a Unix
-//! datagram socket such as `/dev/log`.
+//! over UDP, TCP (octet-counting framing, RFC 6587 §3.4.1), TLS (RFC 5425,
+//! since 18.41.0) or a Unix datagram socket such as `/dev/log`.
 //!
-//! `RWS_CONFIG_ACCESS_LOG_SYSLOG` = `udp://host:514`, `tcp://host:6514` or
-//! `unix:///dev/log`; `RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY` = `local0`
+//! `RWS_CONFIG_ACCESS_LOG_SYSLOG` = `udp://host:514`, `tcp://host:514`,
+//! `tls://host:6514` or `unix:///dev/log`;
+//! `RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY` = `local0`
 //! (default) … `local7`, or another facility name or number. Read once, at
 //! the first access-log line. Lines go to syslog **as well as** stdout or
 //! the access-log file, in the configured `RWS_CONFIG_LOG_FORMAT` (JSON is
@@ -14,6 +15,15 @@
 //! sends. While the server is unreachable batches wait up to
 //! [`MAX_QUEUED`] bytes, then are dropped (counted by [`dropped_lines`]);
 //! a TCP connection is re-made on the next batch.
+//!
+//! TLS (builds with the `http2` feature, the default): the server's
+//! certificate is checked against the WebPKI roots, or the PEM roots in
+//! `RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE` (usual for a log collector with a
+//! private CA), for the host name in the URL;
+//! `RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE` and `…_CLIENT_KEY_FILE`
+//! present a client certificate to servers that require one (rsyslog's
+//! `StreamDriver.Mode="1"` with `x509/certvalid` or `x509/name`). Frames are
+//! octet-counted, as RFC 5425 requires.
 
 use std::collections::VecDeque;
 use std::io::Write;
@@ -26,6 +36,14 @@ use std::time::Duration;
 pub const RWS_CONFIG_ACCESS_LOG_SYSLOG: &str = "RWS_CONFIG_ACCESS_LOG_SYSLOG";
 /// `RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY`: the syslog facility (default `local0`).
 pub const RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY: &str = "RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY";
+/// `RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE`: PEM roots for a `tls://` server's
+/// certificate, instead of the WebPKI roots (18.41.0).
+pub const RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE: &str = "RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE";
+/// `RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE`: a client certificate
+/// chain (PEM) for `tls://` servers that ask for one (18.41.0).
+pub const RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE: &str = "RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE";
+/// `RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE`: that certificate's key (PEM).
+pub const RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE: &str = "RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE";
 
 /// Bytes of unsent lines kept while the server is unreachable.
 pub const MAX_QUEUED: usize = 8 << 20;
@@ -46,16 +64,19 @@ pub enum Target {
     Udp(String),
     /// `tcp://host:port`: octet-counted frames on one connection.
     Tcp(String),
+    /// `tls://host:port` (RFC 5425): the same frames over TLS.
+    Tls(String),
     /// `unix:///path`: one datagram per line to a Unix socket.
     Unix(std::path::PathBuf),
 }
 
 impl Target {
-    /// `udp://host:port`, `tcp://host:port` (port 514 when left out) or
-    /// `unix:///path`.
+    /// `udp://host:port`, `tcp://host:port` (port 514 when left out),
+    /// `tls://host:port` (port 6514 when left out; needs the `http2`
+    /// feature) or `unix:///path`.
     pub fn parse(value: &str) -> Result<Target, String> {
         let value = value.trim();
-        let with_port = |rest: &str| -> Result<String, String> {
+        let with_port = |rest: &str, default: u16| -> Result<String, String> {
             let rest = rest.trim_end_matches('/');
             if rest.is_empty() {
                 return Err(format!("{value}: no host"));
@@ -65,19 +86,25 @@ impl Target {
                 Some(i) => rest[i + 1..].parse::<u16>().is_ok() && (!rest.starts_with('[') || rest[..i].ends_with(']')),
                 None => false,
             };
-            Ok(if has_port { rest.to_string() } else { format!("{rest}:514") })
+            Ok(if has_port { rest.to_string() } else { format!("{rest}:{default}") })
         };
         if let Some(rest) = value.strip_prefix("udp://") {
-            Ok(Target::Udp(with_port(rest)?))
+            Ok(Target::Udp(with_port(rest, 514)?))
         } else if let Some(rest) = value.strip_prefix("tcp://") {
-            Ok(Target::Tcp(with_port(rest)?))
+            Ok(Target::Tcp(with_port(rest, 514)?))
+        } else if let Some(rest) = value.strip_prefix("tls://") {
+            if cfg!(feature = "http2") {
+                Ok(Target::Tls(with_port(rest, 6514)?))
+            } else {
+                Err(format!("{value}: tls:// needs a build with TLS (the http2 feature)"))
+            }
         } else if let Some(path) = value.strip_prefix("unix://") {
             if !path.starts_with('/') {
                 return Err(format!("{value}: the socket path must be absolute (unix:///dev/log)"));
             }
             Ok(Target::Unix(path.into()))
         } else {
-            Err(format!("{value}: expected udp://host:port, tcp://host:port or unix:///path"))
+            Err(format!("{value}: expected udp://host:port, tcp://host:port, tls://host:port or unix:///path"))
         }
     }
 }
@@ -121,8 +148,46 @@ enum Connection {
     None,
     Udp(UdpSocket),
     Tcp(TcpStream),
+    #[cfg(feature = "http2")]
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
     #[cfg(unix)]
     Unix(std::os::unix::net::UnixDatagram),
+}
+
+/// The TLS client settings for `tls://` targets: `ca_file` (PEM roots;
+/// empty: the WebPKI roots) and an optional client certificate and key.
+#[cfg(feature = "http2")]
+#[doc(hidden)]
+pub fn tls_config(ca_file: &str, client_cert_file: &str, client_key_file: &str) -> Result<std::sync::Arc<rustls::ClientConfig>, String> {
+    let roots = if ca_file.trim().is_empty() {
+        rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned())
+    } else {
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in crate::tls::load_certs(ca_file.trim())? {
+            roots.add(cert).map_err(|e| format!("invalid CA certificate in '{}': {e}", ca_file.trim()))?;
+        }
+        if roots.is_empty() {
+            return Err(format!("no certificates in '{}'", ca_file.trim()));
+        }
+        roots
+    };
+    let builder = crate::tls_client_builder().with_root_certificates(roots);
+    let config = match (client_cert_file.trim(), client_key_file.trim()) {
+        ("", "") => builder.with_no_client_auth(),
+        ("", _) | (_, "") => return Err("a client certificate needs both its certificate and key file".to_string()),
+        (cert, key) => builder
+            .with_client_auth_cert(crate::tls::load_certs(cert)?, crate::tls::load_key(key)?)
+            .map_err(|e| format!("client certificate '{cert}': {e}"))?,
+    };
+    Ok(std::sync::Arc::new(config))
+}
+
+/// The host part of `host:port` / `[v6]:port`, for the TLS server name.
+#[cfg(feature = "http2")]
+fn server_name(address: &str) -> std::io::Result<rustls::pki_types::ServerName<'static>> {
+    let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|e| std::io::Error::other(format!("{host}: {e}")))
 }
 
 #[derive(Default)]
@@ -139,6 +204,8 @@ pub struct Sender {
     queue: Mutex<Queue>,
     wake: Condvar,
     connection: Mutex<Connection>,
+    #[cfg(feature = "http2")]
+    tls: Option<std::sync::Arc<rustls::ClientConfig>>,
 }
 
 impl Sender {
@@ -152,7 +219,18 @@ impl Sender {
             queue: Mutex::new(Queue::default()),
             wake: Condvar::new(),
             connection: Mutex::new(Connection::None),
+            #[cfg(feature = "http2")]
+            tls: None,
         }
+    }
+
+    /// The TLS settings for a `tls://` target (without them it trusts the
+    /// WebPKI roots and presents no certificate).
+    #[cfg(feature = "http2")]
+    #[doc(hidden)]
+    pub fn with_tls(mut self, config: std::sync::Arc<rustls::ClientConfig>) -> Sender {
+        self.tls = Some(config);
+        self
     }
 
     /// Queue a batch of newline-terminated lines (no network I/O here).
@@ -187,7 +265,7 @@ impl Sender {
         let pid = std::process::id();
         let lines = || batches.iter().flat_map(|b| b.split(|c| *c == b'\n')).filter(|l| !l.is_empty());
         let result = match self.target {
-            Target::Tcp(_) => {
+            Target::Tcp(_) | Target::Tls(_) => {
                 let mut frames = Vec::new();
                 let mut msg = Vec::new();
                 for line in lines() {
@@ -232,6 +310,8 @@ impl Sender {
             Connection::None => Ok(()),
             Connection::Udp(socket) => socket.send(bytes).map(|_| ()),
             Connection::Tcp(stream) => stream.write_all(bytes),
+            #[cfg(feature = "http2")]
+            Connection::Tls(stream) => stream.write_all(bytes).and_then(|_| stream.flush()),
             #[cfg(unix)]
             Connection::Unix(socket) => match &self.target {
                 Target::Unix(path) => socket.send_to(bytes, path).map(|_| ()),
@@ -259,6 +339,43 @@ impl Sender {
                 stream.set_write_timeout(Some(Duration::from_secs(10)))?;
                 Ok(Connection::Tcp(stream))
             }
+            #[cfg(feature = "http2")]
+            Target::Tls(address) => {
+                let remote = std::net::ToSocketAddrs::to_socket_addrs(address.as_str())?
+                    .next()
+                    .ok_or_else(|| std::io::Error::other(format!("{address}: no address")))?;
+                let config = match &self.tls {
+                    Some(config) => config.clone(),
+                    None => tls_config("", "", "").map_err(std::io::Error::other)?,
+                };
+                let tls = rustls::ClientConnection::new(config, server_name(address)?).map_err(std::io::Error::other)?;
+                let stream = TcpStream::connect_timeout(&remote, Duration::from_secs(5))?;
+                stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+                // The handshake reads; a server that never answers mustn't hang the thread.
+                stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+                let mut stream = rustls::StreamOwned::new(tls, stream);
+                // Handshake now, so a refused certificate is this batch's error.
+                while stream.conn.is_handshaking() {
+                    stream.conn.complete_io(&mut stream.sock)?;
+                }
+                // Under TLS 1.3 a server refuses the client's certificate (or
+                // its absence) only after the client's side of the handshake
+                // is done. Wait briefly for that alert, so the refusal is this
+                // batch's error rather than writes into a dead connection. A
+                // syslog server sends nothing else; a session ticket is read
+                // and ignored.
+                stream.sock.set_read_timeout(Some(Duration::from_millis(300)))?;
+                let mut probe = [0u8; 1];
+                match std::io::Read::read(&mut stream, &mut probe) {
+                    Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                    Ok(0) => return Err(std::io::Error::other("the server closed the connection after the TLS handshake")),
+                    Ok(_) => {}
+                    Err(e) => return Err(e),
+                }
+                Ok(Connection::Tls(Box::new(stream)))
+            }
+            #[cfg(not(feature = "http2"))]
+            Target::Tls(_) => Err(std::io::Error::other("tls:// syslog targets need the http2 feature")),
             #[cfg(unix)]
             Target::Unix(_) => Ok(Connection::Unix(std::os::unix::net::UnixDatagram::unbound()?)),
             #[cfg(not(unix))]
@@ -299,6 +416,16 @@ pub fn sender() -> Option<&'static Sender> {
         }
         let configured = Target::parse(&value).and_then(|target| {
             let facility = parse_facility(&std::env::var(RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY).unwrap_or_default())?;
+            #[cfg(feature = "http2")]
+            if matches!(target, Target::Tls(_)) {
+                let read = |key: &str| std::env::var(key).unwrap_or_default();
+                let tls = tls_config(
+                    &read(RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE),
+                    &read(RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE),
+                    &read(RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE),
+                )?;
+                return Ok(Sender::new(target, facility).with_tls(tls));
+            }
             Ok(Sender::new(target, facility))
         });
         match configured {

@@ -300,6 +300,29 @@ fn check_settings(settings: &[(String, String)], report: &mut ConfigReport) {
                     }
                 }
             }
+            #[cfg(feature = "http2")]
+            "RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE" => {
+                if !offline() && !value.trim().is_empty() {
+                    if let Err(e) = crate::log::syslog::tls_config(value, "", "") {
+                        report.error(format!("{key}: {e}"));
+                    }
+                }
+            }
+            #[cfg(feature = "http2")]
+            "RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE" => {
+                let key_file = get("RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE").unwrap_or_default();
+                if !offline() && !(value.trim().is_empty() && key_file.trim().is_empty()) {
+                    if let Err(e) = crate::log::syslog::tls_config("", value, &key_file) {
+                        report.error(format!("{key}: {e}"));
+                    }
+                }
+            }
+            #[cfg(feature = "http2")]
+            "RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE" => {
+                if !value.trim().is_empty() && get("RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE").is_none_or(|c| c.trim().is_empty()) {
+                    report.error(format!("{key}: a client certificate needs both its certificate and key file"));
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             "RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY" => {
                 if let Err(e) = crate::log::syslog::parse_facility(value) {
@@ -307,8 +330,8 @@ fn check_settings(settings: &[(String, String)], report: &mut ConfigReport) {
                 }
             }
             "RWS_CONFIG_LOG_FORMAT" => {
-                if !matches!(value.to_ascii_lowercase().as_str(), "combined" | "json" | "off" | "none") {
-                    report.error(format!("{key} = {value:?}: expected \"combined\", \"json\" or \"off\""));
+                if !matches!(value.to_ascii_lowercase().as_str(), "combined" | "json" | "cef" | "off" | "none") {
+                    report.error(format!("{key} = {value:?}: expected \"combined\", \"json\", \"cef\" or \"off\""));
                 }
             }
             "RWS_CONFIG_TLS_CLIENT_CA_FILE" | Config::RWS_CONFIG_ACME_CA_FILE => {

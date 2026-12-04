@@ -177,7 +177,7 @@ pub struct ServerConfig {
     pub directory_listing: bool,
 
     // ── Server internals ──────────────────────────────────────────────────────
-    /// `RWS_CONFIG_LOG_FORMAT` — `"json"` or `"combined"`. Default: `"json"`.
+    /// `RWS_CONFIG_LOG_FORMAT` — `"json"`, `"combined"`, `"cef"` or `"off"`. Default: `"json"`.
     pub log_format: String,
     /// What the access log may say about clients (18.28.0):
     /// `RWS_CONFIG_ACCESS_LOG_ANONYMIZE_IP`, `RWS_CONFIG_LOG_REDACT_HEADERS`,

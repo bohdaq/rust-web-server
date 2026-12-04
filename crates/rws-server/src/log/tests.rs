@@ -225,6 +225,8 @@ fn access_log_line_follows_log_format() {
     let unset = Log::access_log_line(&req, &resp, &peer);
     set(Some("json"));
     let json = Log::access_log_line(&req, &resp, &peer);
+    set(Some("cef"));
+    let cef = Log::access_log_line(&req, &resp, &peer);
     set(Some("off"));
     let off = Log::access_log_line(&req, &resp, &peer);
     set(Some("NONE"));
@@ -234,6 +236,7 @@ fn access_log_line_follows_log_format() {
 
     assert!(unset.unwrap().contains("\"GET /ping"), "unset -> Combined Log Format");
     assert!(json.unwrap().starts_with('{'), "json -> a JSON object");
+    assert!(cef.unwrap().starts_with("CEF:0|rws|rws|"), "cef -> Common Event Format");
     assert_eq!((None, None), (off, none));
 }
 

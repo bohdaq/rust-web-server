@@ -9,6 +9,8 @@ use crate::server_config::log_privacy::{self, LogPrivacy};
 mod tests;
 #[doc(hidden)]
 pub mod access_sink;
+#[doc(hidden)]
+pub mod cef;
 pub mod syslog;
 pub mod tail;
 
@@ -231,8 +233,22 @@ impl Log {
         out.push(b'}');
     }
 
+    /// Returns a Common Event Format line for one request/response pair
+    /// (`RWS_CONFIG_LOG_FORMAT=cef`, since 18.41.0): Signature ID the
+    /// status, Name the reason phrase, Severity 3/5/7 for below 400/4xx/5xx,
+    /// and the extension keys `rt`, `src` (or `cs1` for a hashed address),
+    /// `requestMethod`, `request`, `app`, `outcome`, `out`, `dhost`,
+    /// `requestClientApplication`, `requestContext` — the privacy settings
+    /// applied as for the other formats.
+    pub fn cef(request: &Request, response: &Response, peer_addr: &SocketAddr) -> String {
+        let config = crate::server_config::ServerConfig::current();
+        let mut line = Vec::with_capacity(256);
+        cef::write(&mut line, request, response, peer_addr, &config.log_privacy, cef::now_millis());
+        bytes_to_string(line)
+    }
+
     /// Writes one access log line to stdout using the format configured by
-    /// `RWS_CONFIG_LOG_FORMAT` (`"combined"` or `"json"`). Call this instead of
+    /// `RWS_CONFIG_LOG_FORMAT` (`"combined"`, `"json"` or `"cef"`). Call this instead of
     /// `Log::combined` so that format selection is centralised.
     ///
     /// Lines are buffered per thread and written by a background thread every
@@ -279,11 +295,14 @@ impl Log {
             return;
         }
         let json = format == "json";
+        let cef = format.eq_ignore_ascii_case("cef");
         let privacy = &config.log_privacy;
         if !off {
             access_sink::write_line(|out| {
                 if json {
                     Log::write_json_with(out, request, response, peer_addr, privacy)
+                } else if cef {
+                    cef::write(out, request, response, peer_addr, privacy, cef::now_millis())
                 } else {
                     Log::write_combined_with(out, request, response, peer_addr, privacy)
                 }
@@ -295,6 +314,8 @@ impl Log {
             crate::otel::logs::record(request, response, peer_addr.ip(), privacy, trace, |out| {
                 if json || off {
                     Log::write_json_with(out, request, response, peer_addr, privacy)
+                } else if cef {
+                    cef::write(out, request, response, peer_addr, privacy, cef::now_millis())
                 } else {
                     Log::write_combined_with(out, request, response, peer_addr, privacy)
                 }
@@ -322,7 +343,8 @@ impl Log {
     }
 
     /// The access-log line for `RWS_CONFIG_LOG_FORMAT`: `json` (the `rws`
-    /// binary's default), Combined Log Format for any other value (including
+    /// binary's default), `cef` (Common Event Format, since 18.41.0),
+    /// Combined Log Format for any other value (including
     /// unset, in library use), or `None` for `off`/`none` — no per-request
     /// line, e.g. behind a proxy that already logs or when benchmarking.
     /// Taken from `ServerConfig::current()`, so it's hot-reloadable.
@@ -334,6 +356,8 @@ impl Log {
         }
         Some(if format == "json" {
             Log::json(request, response, peer_addr)
+        } else if format.eq_ignore_ascii_case("cef") {
+            Log::cef(request, response, peer_addr)
         } else {
             Log::combined(request, response, peer_addr)
         })

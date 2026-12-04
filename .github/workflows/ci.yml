@@ -250,7 +250,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [acme-pebble, acme-dns01, acme-dns-api, acme-shared, acme-on-demand, h2spec, slow-clients, config-reload, access-log, proxy-policies, upgrade, mirror, early-hints, dictionary, h3-upstream, authz, mcp-gateway, llm-proxy, admin, admin-ui, wasm-plugins, wasm-shim, systemd, mtls-crl, tls-internal, fastcgi, oidc, ws-upgrade, cluster, waf, fleet, native-histograms, otlp, grpc, proxy-protocol, realtime, openapi, tower, starters, doc-walkthroughs]
+        check: [acme-pebble, acme-dns01, acme-dns-api, acme-shared, acme-on-demand, h2spec, slow-clients, config-reload, access-log, proxy-policies, upgrade, syslog-tls, mirror, early-hints, dictionary, h3-upstream, authz, mcp-gateway, llm-proxy, admin, admin-ui, wasm-plugins, wasm-shim, systemd, mtls-crl, tls-internal, fastcgi, oidc, ws-upgrade, cluster, waf, fleet, native-histograms, otlp, grpc, proxy-protocol, realtime, openapi, tower, starters, doc-walkthroughs]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -357,6 +357,11 @@ jobs:
             --pattern "rws-$tag-x86_64-unknown-linux-musl.tar.gz" --dir "$RUNNER_TEMP/prev"
           tar -xzf "$RUNNER_TEMP/prev/rws-$tag-x86_64-unknown-linux-musl.tar.gz" -C "$RUNNER_TEMP/prev"
           ci/e2e/upgrade.sh "$RUNNER_TEMP/prev/rws-$tag-x86_64-unknown-linux-musl/rws" target/debug/rws
+      - name: CEF access-log lines over syslog over TLS into rsyslog (mutual TLS, refusals)
+        if: matrix.check == 'syslog-tls'
+        run: |
+          sudo apt-get update && sudo apt-get install -y rsyslog rsyslog-gnutls
+          ci/e2e/syslog_tls.sh target/debug/rws /usr/sbin/rsyslogd
       - name: Request mirroring from the config file (copies, share, slow and down mirrors)
         if: matrix.check == 'mirror'
         run: ci/e2e/mirror.sh target/debug/rws

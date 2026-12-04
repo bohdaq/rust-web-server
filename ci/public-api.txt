@@ -7564,6 +7564,9 @@ pub const rust_web_server::language::Language::ZULU: rust_web_server::language::
 pub const rust_web_server::language::Language::ZULU_SOUTH_AFRICA: rust_web_server::language::Lang
 pub const rust_web_server::log::syslog::MAX_QUEUED: usize
 pub const rust_web_server::log::syslog::RWS_CONFIG_ACCESS_LOG_SYSLOG: &str
+pub const rust_web_server::log::syslog::RWS_CONFIG_ACCESS_LOG_SYSLOG_CA_FILE: &str
+pub const rust_web_server::log::syslog::RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_CERT_FILE: &str
+pub const rust_web_server::log::syslog::RWS_CONFIG_ACCESS_LOG_SYSLOG_CLIENT_KEY_FILE: &str
 pub const rust_web_server::log::syslog::RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY: &str
 pub const rust_web_server::log::tail::CAPACITY: usize
 pub const rust_web_server::log::tail::MAX_FOLLOWERS: usize
@@ -9942,6 +9945,7 @@ pub fn rust_web_server::llm::usage::UsageParser::finish(self) -> core::option::O
 pub fn rust_web_server::llm::usage::UsageParser::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub fn rust_web_server::llm::usage::UsageParser::new(&str) -> rust_web_server::llm::usage::UsageParser
 pub fn rust_web_server::log::Log::access_log_line(&rust_web_server::request::Request, &rust_web_server::response::Response, &core::net::socket_addr::SocketAddr) -> core::option::Option<alloc::string::String>
+pub fn rust_web_server::log::Log::cef(&rust_web_server::request::Request, &rust_web_server::response::Response, &core::net::socket_addr::SocketAddr) -> alloc::string::String
 pub fn rust_web_server::log::Log::combined(&rust_web_server::request::Request, &rust_web_server::response::Response, &core::net::socket_addr::SocketAddr) -> alloc::string::String
 pub fn rust_web_server::log::Log::current_user() -> alloc::string::String
 pub fn rust_web_server::log::Log::flush_access_log()
@@ -12613,6 +12617,7 @@ pub rust_web_server::llm::Usage::output_tokens: u64
 pub rust_web_server::llm::usage::Usage::input_tokens: u64
 pub rust_web_server::llm::usage::Usage::output_tokens: u64
 pub rust_web_server::log::syslog::Target::Tcp(alloc::string::String)
+pub rust_web_server::log::syslog::Target::Tls(alloc::string::String)
 pub rust_web_server::log::syslog::Target::Udp(alloc::string::String)
 pub rust_web_server::log::syslog::Target::Unix(std::path::PathBuf)
 pub rust_web_server::maintenance::Status::active: bool
