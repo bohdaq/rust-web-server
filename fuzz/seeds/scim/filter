@@ -1,0 +1,1 @@
+userName eq "ann" and (active eq true or emails[type eq "work" and value co "@x"])

@@ -615,8 +615,8 @@ fn roles_decide_what_each_user_may_do() {
     assert_eq!(call_as(&api, "operator-token-0123456789", "POST", "/admin/api/v1/authz/tuples", r#"{"tuple":"doc:1#viewer@user:ann"}"#).0, 403);
     // whoami
     let (status, text) = call_as(&api, "operator-token-0123456789", "GET", "/admin/api/v1/whoami", "");
-    assert_eq!((status, text.as_str()), (200, r#"{"user":"deploy-bot","role":"operator","via":"token"}"#));
-    assert_eq!(call_as(&api, "admin-token", "GET", "/admin/api/v1/whoami", "").1, r#"{"user":"admin","role":"admin","via":"token"}"#);
+    assert_eq!((status, text.as_str()), (200, r#"{"user":"deploy-bot","role":"operator","grants":"operator","scoped":false,"hosts":[],"via":"token"}"#));
+    assert_eq!(call_as(&api, "admin-token", "GET", "/admin/api/v1/whoami", "").1, r#"{"user":"admin","role":"admin","grants":"admin","scoped":false,"hosts":[],"via":"token"}"#);
     assert_eq!(call_as(&api, "nobody-token", "GET", "/admin/api/v1/whoami", "").0, 401);
 }
 
@@ -810,7 +810,7 @@ fn redaction_keeps_ordinary_values() {
 #[test]
 fn the_login_page_learns_the_sign_in_methods_without_a_token() {
     let response = get(&AdminApi::new("t"), "/admin/api/v1/auth", "");
-    assert_eq!((response.status_code, body(&response).as_str()), (200, r#"{"token":true,"oidc":false}"#));
+    assert_eq!((response.status_code, body(&response).as_str()), (200, r#"{"token":true,"oidc":false,"ldap":false}"#));
     assert_eq!(get(&AdminApi::new("t"), "/admin/auth/login", "").status_code, 404);
 }
 
@@ -929,4 +929,207 @@ fn only_an_admin_reaches_the_configuration_file() {
     // The settings in effect (secrets already redacted there) stay everyone's.
     assert_eq!(required_role("GET", "/config"), Role::Viewer);
     assert_eq!(required_role("POST", "/reload"), Role::Operator);
+}
+
+// ── 18.41.0 (#105): host-scoped roles, LDAP sign-in, SCIM ─────────────────────
+
+fn scoped_team() -> AdminApi {
+    let env = |name: &str| match name {
+        "RWS_TEST_SHOP" => Some("shop-operator-token-0123".to_string()),
+        "RWS_TEST_MIXED" => Some("mixed-viewer-token-0123".to_string()),
+        _ => None,
+    };
+    let users = access::parse_user_grants("shop:RWS_TEST_SHOP:operator@shop.example.com|*.shop.example.com, mixed:RWS_TEST_MIXED:viewer", &env).unwrap();
+    AdminApi::new("admin-token-0123456789").user_grants(users)
+}
+
+#[test]
+fn scoped_users_parse_and_plain_parse_users_refuses_them() {
+    let env = |_: &str| Some("a-token-of-sixteen-chars".to_string());
+    let users = access::parse_user_grants("a:V:operator@Shop.Example.com:443|*.b.example, b:V:viewer", &env).unwrap();
+    assert_eq!(users[0].1.label(), "operator@shop.example.com|*.b.example");
+    assert_eq!(users[1].1, Grant::global(access::Role::Viewer));
+    assert!(access::parse_users("a:V:operator@shop.example.com", &env).unwrap_err().contains("scoped"));
+    assert!(access::parse_user_grants("a:V:operator@bad host", &env).is_err());
+    assert!(access::parse_user_grants("a:V:root@x.example", &env).is_err());
+}
+
+#[test]
+fn a_host_scoped_user_acts_only_on_their_hosts() {
+    let api = scoped_team();
+    let shop = "shop-operator-token-0123";
+    let (status, whoami) = call_as(&api, shop, "GET", "/admin/api/v1/whoami", "");
+    assert_eq!(status, 200);
+    assert!(whoami.contains(r#""scoped":true,"hosts":["shop.example.com","*.shop.example.com"]"#), "{whoami}");
+    assert_eq!(call_as(&api, shop, "GET", "/admin/api/v1/status", "").0, 200, "status is for everyone signed in");
+    // Global things need an unscoped grant.
+    for (method, path, body) in [("PUT", "/admin/api/v1/maintenance", r#"{"active":true}"#), ("POST", "/admin/api/v1/reload", ""), ("GET", "/admin/api/v1/config", ""), ("GET", "/admin/api/v1/traffic", "")] {
+        let (status, text) = call_as(&api, shop, method, path, body);
+        assert_eq!(status, 403, "{method} {path}: {text}");
+        assert!(text.contains("operator@shop.example.com|*.shop.example.com"), "{text}");
+    }
+    // Traffic of their own hosts, not of others.
+    assert_ne!(call_as(&api, shop, "GET", "/admin/api/v1/traffic?host=www.shop.example.com", "").0, 403);
+    let (status, text) = call_as(&api, shop, "GET", "/admin/api/v1/traffic?host=blog.example.com", "");
+    assert_eq!(status, 403);
+    assert!(text.contains("for blog.example.com"), "{text}");
+    // A cache no route of theirs uses is the whole server's.
+    assert_eq!(call_as(&api, shop, "DELETE", "/admin/api/v1/caches/route:rws-test-nobodys", "").0, 403);
+    let caches = call_as(&api, shop, "GET", "/admin/api/v1/caches", "").1;
+    assert!(!caches.contains("rws-test-nobodys"), "filtered to their hosts: {caches}");
+    // A global viewer reads everything, changes nothing.
+    let mixed = "mixed-viewer-token-0123";
+    assert_eq!(call_as(&api, mixed, "GET", "/admin/api/v1/config", "").0, 200);
+    assert_eq!(call_as(&api, mixed, "PUT", "/admin/api/v1/maintenance", r#"{"active":false}"#).0, 403);
+}
+
+#[test]
+fn caches_and_upstreams_belong_to_the_hosts_of_their_routes() {
+    use scope::{hosts_where, RouteScope};
+    let routes = vec![
+        RouteScope { cache: "route:shop".into(), host: Some("shop.example.com".into()), upstream: Some("shop-app".into()) },
+        RouteScope { cache: "route:shop-www".into(), host: Some("WWW.shop.example.com.".into()), upstream: Some("shop-app".into()) },
+        RouteScope { cache: "route:all".into(), host: None, upstream: Some("shared".into()) },
+        RouteScope { cache: "route:blog".into(), host: Some("blog.example.com".into()), upstream: Some("shared".into()) },
+    ];
+    assert_eq!(hosts_where(&routes, |r| r.upstream.as_deref() == Some("shop-app")), Target::Hosts(vec!["shop.example.com".into(), "www.shop.example.com".into()]));
+    assert_eq!(hosts_where(&routes, |r| r.upstream.as_deref() == Some("shared")), Target::Global, "one route serves every host");
+    assert_eq!(hosts_where(&routes, |r| r.cache == "route:nothing"), Target::Global);
+    let shop = Grants::one(Grant::parse("operator@shop.example.com|*.shop.example.com", "t").unwrap());
+    assert!(shop.allows(access::Role::Operator, &hosts_where(&routes, |r| r.upstream.as_deref() == Some("shop-app"))));
+    assert!(!shop.allows(access::Role::Operator, &hosts_where(&routes, |r| r.cache == "route:blog")));
+    let filtered = filter_list(r#"[{"name":"a","x":1},{"name":"b"},{"nope":1}]"#, |n| n == "b");
+    assert_eq!(filtered, r#"[{"name":"b"}]"#);
+}
+
+fn post_as_browser(api: &AdminApi, path: &str, body: &str, cookie: Option<&str>, csrf: bool) -> Response {
+    let cookie = cookie.map_or(String::new(), |c| format!("Cookie: {c}\r\n"));
+    let csrf = if csrf { "X-Rws-Admin: 1\r\n" } else { "" };
+    let raw = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1:9901\r\nOrigin: http://127.0.0.1:9901\r\n{cookie}{csrf}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+    api.execute(&Request::parse(raw.as_bytes()).unwrap(), &ConnectionInfo::default()).unwrap()
+}
+
+fn set_cookie(response: &Response) -> String {
+    let header = response.headers.iter().find(|h| h.name == "Set-Cookie").expect("Set-Cookie").value.to_string();
+    header.split(';').next().unwrap().to_string()
+}
+
+#[test]
+fn ldap_sign_in_gives_a_cookie_session() {
+    let (url, _) = ldap::tests::directory(false);
+    let api = AdminApi::new("admin-token-0123456789").ldap(ldap::tests::config(&url), None).unwrap();
+    assert_eq!(get(&api, "/admin/api/v1/auth", "").status_code, 200);
+    assert!(body(&get(&api, "/admin/api/v1/auth", "")).contains(r#""ldap":true"#));
+    let response = post_as_browser(&api, "/admin/auth/ldap", r#"{"username":"ann","password":"pw"}"#, None, false);
+    assert_eq!(response.status_code, 200, "{}", body(&response));
+    assert_eq!(body(&response), r#"{"user":"ann","role":"operator"}"#);
+    let cookie = set_cookie(&response);
+    let whoami = get(&api, "/admin/api/v1/whoami", &format!("Cookie: {cookie}\r\n"));
+    assert!(body(&whoami).contains(r#""user":"ann","role":"operator""#) && body(&whoami).contains(r#""via":"ldap""#), "{}", body(&whoami));
+    // Changes from the cookie need the header only the UI's script sets.
+    assert_eq!(post_as_browser(&api, "/admin/api/v1/blocklist", r#"{"ip":"192.0.2.77"}"#, Some(&cookie), false).status_code, 403);
+    assert_eq!(post_as_browser(&api, "/admin/api/v1/blocklist", r#"{"ip":"192.0.2.77"}"#, Some(&cookie), true).status_code, 200);
+    ops::unblock("192.0.2.77");
+    // A changed cookie is nobody.
+    let forged = cookie.replace("=3", "=4");
+    assert_eq!(get(&api, "/admin/api/v1/whoami", &format!("Cookie: {forged}\r\n")).status_code, 401);
+    let out = post_as_browser(&api, "/admin/auth/ldap/logout", "", Some(&cookie), false);
+    assert!(out.headers.iter().any(|h| h.name == "Set-Cookie" && h.value.contains("Max-Age=0")));
+    assert_eq!(get(&api, "/admin/auth/ldap", "").status_code, 405);
+    assert_eq!(post_as_browser(&api, "/admin/auth/ldap", "{}", None, false).status_code, 400);
+}
+
+#[test]
+fn ldap_failures_are_refused_and_throttled() {
+    let (url, _) = ldap::tests::directory(false);
+    let api = AdminApi::new("admin-token-0123456789").ldap(ldap::tests::config(&url), None).unwrap();
+    let wrong = post_as_browser(&api, "/admin/auth/ldap", r#"{"username":"ann","password":"nope"}"#, None, false);
+    assert_eq!((wrong.status_code, body(&wrong).contains("wrong user name or password")), (401, true));
+    for _ in 1..session::MAX_FAILURES_PER_USER {
+        api.inner.throttle.failed("ann", "0.0.0.0", session::now());
+    }
+    let throttled = post_as_browser(&api, "/admin/auth/ldap", r#"{"username":"ann","password":"pw"}"#, None, false);
+    assert_eq!(throttled.status_code, 429);
+    assert!(throttled.headers.iter().any(|h| h.name == "Retry-After"));
+    // Nothing listening: the directory is down, not the password wrong.
+    let down = AdminApi::new("t").ldap(ldap::tests::config("ldap://127.0.0.1:1"), None).unwrap();
+    assert_eq!(post_as_browser(&down, "/admin/auth/ldap", r#"{"username":"bob","password":"pw"}"#, None, false).status_code, 503);
+    // Without LDAP the routes don't exist, and Basic is no credential.
+    let plain = AdminApi::new("t");
+    assert_eq!(post_as_browser(&plain, "/admin/auth/ldap", "{}", None, false).status_code, 404);
+}
+
+#[test]
+fn basic_auth_with_directory_credentials_works_for_scripts() {
+    let (url, _) = ldap::tests::directory(false);
+    let api = AdminApi::new("admin-token-0123456789").ldap(ldap::tests::config(&url), None).unwrap();
+    // ann:pw
+    let response = get(&api, "/admin/api/v1/whoami", "Authorization: Basic YW5uOnB3\r\n");
+    assert_eq!(response.status_code, 200);
+    assert!(body(&response).contains(r#""via":"ldap""#));
+    // No CSRF header for Basic: it isn't sent by a browser on its own.
+    let raw = "POST /admin/api/v1/blocklist HTTP/1.1\r\nHost: x\r\nAuthorization: Basic YW5uOnB3\r\nContent-Length: 18\r\n\r\n{\"ip\":\"192.0.2.78\"}";
+    let (url2, _) = ldap::tests::directory(false);
+    let api2 = AdminApi::new("admin-token-0123456789").ldap(ldap::tests::config(&url2), None).unwrap();
+    assert_eq!(api2.execute(&Request::parse(raw.as_bytes()).unwrap(), &ConnectionInfo::default()).unwrap().status_code, 200);
+    ops::unblock("192.0.2.78");
+    let unauthorized = get(&AdminApi::new("t").ldap(ldap::tests::config(&url), None).unwrap(), "/admin/api/v1/status", "");
+    assert!(unauthorized.headers.iter().any(|h| h.name == "WWW-Authenticate" && h.value.starts_with("Basic")));
+}
+
+#[test]
+fn with_scim_only_provisioned_active_people_get_in() {
+    let token = "scim-token-0123456789-0123456789-xyz";
+    let scim_config = scim::ScimConfig { token: token.into(), store: String::new(), roles: scope::parse_grant_map("Shop Team=admin@shop.example.com", "t").unwrap() };
+    let scim_call = |api: &AdminApi, method: &str, path: &str, body: &str| {
+        let raw = format!("{method} {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let response = api.execute(&Request::parse(raw.as_bytes()).unwrap(), &ConnectionInfo::default()).unwrap();
+        (response.status_code, body_of(&response))
+    };
+    let sign_in = |api: &AdminApi| {
+        let (url, _) = ldap::tests::directory(false);
+        let api = api.clone().edit(|i| i.ldap = Some(Arc::new(ldap::tests::config(&url))));
+        let response = post_as_browser(&api, "/admin/auth/ldap", r#"{"username":"ann","password":"pw"}"#, None, false);
+        (api, response)
+    };
+    let api = AdminApi::new("admin-token-0123456789").scim(&scim_config).unwrap();
+    // Not provisioned: refused, whatever the directory says.
+    let (_, refused) = sign_in(&api);
+    assert_eq!(refused.status_code, 403);
+    assert!(body(&refused).contains("isn't provisioned"), "{}", body(&refused));
+    // The admin token can't provision; the SCIM token can't administer.
+    assert_eq!(call_as(&api, "admin-token-0123456789", "GET", "/admin/scim/v2/Users", "").0, 401);
+    assert_eq!(call_as(&api, token, "GET", "/admin/api/v1/status", "").0, 401);
+    let (status, user) = scim_call(&api, "POST", "/admin/scim/v2/Users", r#"{"userName":"ann@example.test","active":true}"#);
+    assert_eq!(status, 201, "{user}");
+    let id = user.split(r#""id":""#).nth(1).unwrap().split('"').next().unwrap().to_string();
+    scim_call(&api, "POST", "/admin/scim/v2/Groups", &format!(r#"{{"displayName":"Shop Team","members":[{{"value":"{id}"}}]}}"#));
+    // Provisioned (matched by email), with the grants of their SCIM group.
+    let (api_ldap, signed_in) = sign_in(&api);
+    assert_eq!((signed_in.status_code, body(&signed_in)), (200, r#"{"user":"ann@example.test","role":"admin@shop.example.com"}"#.to_string()));
+    let cookie = set_cookie(&signed_in);
+    assert_eq!(get(&api_ldap, "/admin/api/v1/whoami", &format!("Cookie: {cookie}\r\n")).status_code, 200);
+    // Deactivated in the IdP: the existing cookie stops working at once.
+    let patch = r#"{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}"#;
+    assert_eq!(scim_call(&api, "PATCH", &format!("/admin/scim/v2/Users/{id}"), patch).0, 200);
+    let after = get(&api_ldap, "/admin/api/v1/whoami", &format!("Cookie: {cookie}\r\n"));
+    assert_eq!(after.status_code, 403);
+    assert!(body(&after).contains("deactivated"));
+    // SCIM changes are audited as the provisioning client.
+    let audit = access::recent_json(1000);
+    assert!(audit.contains(r#""user":"scim","role":"provisioning","via":"scim""#) && audit.contains("user ann@example.test: active true → false"), "{audit}");
+    // Bearer tokens aren't affected by SCIM.
+    assert_eq!(call_as(&api, "admin-token-0123456789", "GET", "/admin/api/v1/status", "").0, 200);
+    assert_eq!(scim_call(&AdminApi::new("t"), "GET", "/admin/scim/v2/Users", "").0, 404, "off unless configured");
+}
+
+#[test]
+fn rws_check_reports_ldap_and_scim_mistakes() {
+    let report = check_str_offline("[admin]\nlisten = \"127.0.0.1:9901\"\nldap_url = \"ldap://dir.example.com\"\nldap_user_base = \"ou=people,dc=example,dc=com\"\n");
+    assert!(report.errors.iter().any(|e| e.contains("ldap_roles")), "{:?}", report.errors);
+    let report = check_str_offline("[admin]\nlisten = \"127.0.0.1:9901\"\nldap_url = \"ldap://dir.example.com\"\nldap_user_base = \"ou=people,dc=example,dc=com\"\nldap_roles = [\"ops=operator@shop.example.com\"]\n");
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.warnings.iter().any(|w| w.contains("clear text")), "{:?}", report.warnings);
+    let report = check_str_offline("[admin]\nlisten = \"127.0.0.1:9901\"\noidc_issuer = \"https://idp.example\"\noidc_client_id = \"x\"\noidc_roles = [\"g=admin@bad host\"]\n");
+    assert!(report.errors.iter().any(|e| e.contains("oidc_roles")), "{:?}", report.errors);
 }

@@ -1,0 +1,1 @@
+{"op":"Remove","path":"emails[value eq \"a@x.io\"]"}

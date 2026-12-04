@@ -219,7 +219,7 @@ The [admin API](/deployment/admin/) on a listener of its own (since 18.10.0). Of
 listen          = "127.0.0.1:9901"            # host:port (an IP address)
 token_env       = "RWS_ADMIN_TOKEN"           # default
 allowed_origins = ["https://ops.example.com"] # browser origins besides the listener's own
-# users         = ["deploy-bot:RWS_ADMIN_DEPLOY:operator"]  # more tokens: name:ENV_VAR:role (viewer, operator, admin)
+# users         = ["deploy-bot:RWS_ADMIN_DEPLOY:operator"]  # more tokens: name:ENV_VAR:role (viewer, operator, admin; or role@host|host)
 # audit_log     = "/var/log/rws/audit.log"     # append every change here too (JSON lines)
 # oidc_issuer   = "https://id.example.com/realms/main"     # single sign-on for the admin UI (or oidc_provider)
 # oidc_client_id = "rws-admin"
@@ -227,6 +227,20 @@ allowed_origins = ["https://ops.example.com"] # browser origins besides the list
 # oidc_cookie_secret_env = "RWS_ADMIN_COOKIE_SECRET"
 # oidc_roles    = ["rws-admins=admin", "sre=operator", "*=viewer"]  # group (or email, or *) = role
 # oidc_role_claim = "groups"
+# ldap_url      = "ldaps://dc1.corp.example.com ldaps://dc2.corp.example.com"  # sign in with a directory (since 18.41.0)
+# ldap_ca_file  = "/etc/rws/corp-ca.pem"
+# ldap_bind_dn  = "cn=rws,ou=services,dc=corp,dc=example,dc=com"
+# ldap_bind_password_env = "RWS_LDAP_BIND_PASSWORD"
+# ldap_user_base = "ou=people,dc=corp,dc=example,dc=com"
+# ldap_user_filter = "(sAMAccountName={username})"   # default (uid={username})
+# ldap_group_attribute = "memberOf"
+# ldap_group_base = "ou=groups,dc=corp,dc=example,dc=com"   # also search groups (member/uniqueMember)
+# ldap_group_filter = "(|(member={dn})(uniqueMember={dn}))"
+# ldap_roles    = ["rws-admins=admin", "shop-team=operator@shop.example.com"]  # a role may be scoped to hosts
+# session_secret_env = "RWS_ADMIN_SESSION_SECRET"   # signs LDAP session cookies (≥ 32 characters)
+# scim_token_env = "RWS_SCIM_TOKEN"                 # SCIM provisioning at /admin/scim/v2 (since 18.41.0)
+# scim_store    = "/data/scim.json"
+# scim_roles    = ["rws-admins=admin", "Shop Team=operator@shop.example.com"]
 # count_own_requests = true   # count the admin listener's requests in the metrics and access log (off since 18.37.0)
 # edit_config   = true        # let role admin edit this file from the admin UI and API (off by default; since 18.38.0)
 ```

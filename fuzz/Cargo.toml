@@ -344,3 +344,15 @@ path = "fuzz_targets/generator.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ldap_message"
+path = "fuzz_targets/ldap_message.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "scim"
+path = "fuzz_targets/scim.rs"
+test = false
+doc = false

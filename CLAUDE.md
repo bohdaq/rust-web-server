@@ -40,6 +40,8 @@ ci/e2e/native_histograms.sh target/debug/rws <prometheus-binary>
 ci/e2e/otlp.sh target/debug/rws <otelcol-contrib-binary>
 #   Collector recipes for Datadog, Splunk, Elastic, New Relic: each config validated and run against a stand-in vendor API
 python3 ci/e2e/observability_recipes.py target/debug/rws <otelcol-contrib-binary>
+#   Admin LDAP sign-in against OpenLDAP (apt slapd ldap-utils), host-scoped roles, SCIM via scim2-tester (pip scim2-cli==0.8.0 scim2-tester==0.6.6)
+ci/e2e/admin_identity.sh target/debug/rws /usr/sbin/slapd <scim2>
 #   Upstream weights, sticky cookie, retries, circuit breaker and rws_upstream_* metrics (Python backends)
 ci/e2e/proxy_policies.sh target/debug/rws
 #   Upgrade from the previous release and roll back (CI uses the latest published release's Linux binary)

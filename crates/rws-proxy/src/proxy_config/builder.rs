@@ -117,12 +117,22 @@ pub fn compile_routes(config: &ProxyConfig, health_stop: &Arc<AtomicBool>) -> Ve
     // ── 2. Build compiled routes ───────────────────────────────────────────
     let mut caches: Vec<(String, crate::cache::CacheLayer)> = Vec::new();
     let mut compiled: Vec<CompiledRoute> = Vec::new();
+    let mut route_scopes: Vec<crate::admin::scope::RouteScope> = Vec::new();
 
     for route in &config.routes {
         let matcher = RouteMatcher::from_match_config(&route.match_);
 
         let mut async_proxy: Option<Arc<DynamicProxy>> = None;
         let cache_name = format!("route:{}", if route.name.is_empty() { format!("#{}", compiled.len() + 1) } else { route.name.clone() });
+        // Which hosts a host-scoped admin acts on through this route (#105).
+        route_scopes.push(crate::admin::scope::RouteScope {
+            cache: cache_name.clone(),
+            host: route.match_.host.clone().filter(|h| !h.trim().is_empty()),
+            upstream: match &route.action {
+                ActionConfig::Proxy { upstream, .. } | ActionConfig::Grpc { upstream, .. } => Some(upstream.clone()),
+                _ => None,
+            },
+        });
         let mirror = route.middleware.mirror.as_ref().map(|m| build_mirror(&route.name, m, &upstream_lives));
 
         // Build the action handler (base application)
@@ -263,6 +273,7 @@ pub fn compile_routes(config: &ProxyConfig, health_stop: &Arc<AtomicBool>) -> Ve
         compiled.push(CompiledRoute { matcher, handler, async_proxy });
     }
     crate::cache::registry::replace_group("route:", caches);
+    crate::admin::scope::set_routes(route_scopes);
     compiled
 }
 

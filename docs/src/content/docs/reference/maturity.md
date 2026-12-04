@@ -26,6 +26,7 @@ release or two.
 | Kubernetes Gateway API controller | Production | **Gateway API v1.7.0 conformance**, standard channel, all five profiles with every extended feature (`gateway-api.yml`) |
 | Gateway API experimental-channel features | Preview | The same suite's experimental features; the channel itself can change |
 | Admin API, `rws ctl`, admin UI, audit log | Production | The binary end to end; headless Chromium for the UI (`admin.sh`, `admin_ui.sh`) |
+| Admin sign-in with LDAP, SCIM provisioning, roles scoped to hosts | Production | **OpenLDAP** over `ldaps://`; the **scim2-tester** conformance checks, strict (`admin_identity.sh`) |
 | Replicas through Redis (`[cluster]`), fleet config pull | Production | A real Redis; signed configs over HTTP (`cluster.sh`, `fleet.sh`) |
 | Upgrades and rollback | Production | The latest release beside this build (`upgrade.sh`) |
 | Metrics, OTLP metrics, traces and logs | Production | **Prometheus 3** scraping native histograms; the **OpenTelemetry Collector**, and its Datadog, Splunk, Elastic and New Relic exporters against stand-in APIs (`native_histograms.sh`, `otlp.sh`, `observability_recipes.py`) |

@@ -64,15 +64,29 @@ pub struct TokenUser {
 }
 
 /// `name:ENV_VAR:role` entries (comma-separated) → users whose token is in
-/// `ENV_VAR`. `Err` names the first bad entry or unset variable.
+/// `ENV_VAR`. `Err` names the first bad entry or unset variable. A role
+/// scoped to hosts (`operator@shop.example.com`, 18.41.0) is refused here:
+/// [`TokenUser`] has no hosts; the admin listener reads those itself.
 pub fn parse_users(list: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<TokenUser>, String> {
+    parse_user_grants(list, env)?
+        .into_iter()
+        .map(|(user, grant)| match grant.hosts.is_empty() {
+            true => Ok(user),
+            false => Err(format!("[admin] users: {}'s role {} is scoped to hosts; parse_users returns unscoped roles only", user.name, grant.label())),
+        })
+        .collect()
+}
+
+/// [`parse_users`] with each user's grant, which may name hosts
+/// (`name:ENV_VAR:operator@shop.example.com|www.shop.example.com`).
+pub(crate) fn parse_user_grants(list: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<(TokenUser, super::scope::Grant)>, String> {
     let mut users = Vec::new();
     for entry in list.split(',').map(str::trim).filter(|e| !e.is_empty()) {
-        let parts: Vec<&str> = entry.split(':').map(str::trim).collect();
+        let parts: Vec<&str> = entry.splitn(3, ':').map(str::trim).collect();
         let [name, var, role] = parts.as_slice() else {
             return Err(format!("[admin] users: {entry:?} is not name:ENV_VAR:role"));
         };
-        let role = Role::parse(role).ok_or_else(|| format!("[admin] users: {entry:?}: role must be viewer, operator or admin"))?;
+        let grant = super::scope::Grant::parse(role, "[admin] users")?;
         if name.is_empty() || var.is_empty() {
             return Err(format!("[admin] users: {entry:?} is not name:ENV_VAR:role"));
         }
@@ -80,7 +94,7 @@ pub fn parse_users(list: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<V
         if token.len() < 16 {
             return Err(format!("[admin] users: {name}'s token (in {var}) is shorter than 16 characters"));
         }
-        users.push(TokenUser { name: name.to_string(), token, role });
+        users.push((TokenUser { name: name.to_string(), token, role: grant.role }, grant));
     }
     Ok(users)
 }

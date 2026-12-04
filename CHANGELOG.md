@@ -9,6 +9,24 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Added
 
+- **Admin identity: LDAP, SCIM, roles scoped to hosts** (#105):
+  [`[admin] ldap_*`](https://rws8.tech/deployment/admin/#ldap-and-active-directory)
+  signs people in to the admin UI with an LDAP directory or Active Directory
+  (`ldaps://` with a private CA, a service account, `memberOf` or a group
+  search, escaped filters, a signed session cookie, throttled failures), and
+  scripts can send the same credentials as `Authorization: Basic`.
+  [`[admin] scim_*`](https://rws8.tech/deployment/admin/#scim-provisioning)
+  serves SCIM 2.0 at `/admin/scim/v2` for Okta, Entra ID and others: with it
+  on, only provisioned, active users sign in, their grants can come from
+  their SCIM groups, and deactivating someone ends their session at once.
+  Every role setting (`users`, `oidc_roles`, `ldap_roles`, `scim_roles`)
+  accepts [roles scoped to hosts](https://rws8.tech/deployment/admin/#roles-scoped-to-hosts),
+  `operator@shop.example.com|*.shop.example.com`: cache purges, upstream
+  drains and traffic for those hosts only, nothing server-wide.
+  `GET /whoami` adds `grants`, `scoped` and `hosts`; `GET /auth` adds
+  `ldap`. CI signs in against OpenLDAP and runs the scim2-tester
+  conformance checks (`ci/e2e/admin_identity.sh`, job `e2e (admin-identity)`).
+
 - **Observability recipes** (#107):
   [a new page](https://rws8.tech/deployment/observability-recipes/) has an
   OpenTelemetry Collector config for Datadog, Splunk (HEC), Elastic and New
