@@ -583,6 +583,10 @@
         "link": "/deployment/cluster/"
       },
       {
+        "label": "High availability and upgrades",
+        "link": "/deployment/upgrades/"
+      },
+      {
         "label": "Fleet config",
         "link": "/deployment/fleet/"
       },

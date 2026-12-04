@@ -74,6 +74,17 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
     publishing to scorecard.dev and code scanning; a README badge.
   - Release artifacts' attestations are SLSA v1 provenance; the docs show
     how to verify each.
+- **High availability and upgrade runbook** (#104):
+  [a new page](https://rws8.tech/deployment/upgrades/) — topologies and what
+  Redis shares, where every piece of state lives and what to back up, a
+  restore drill, rolling upgrades and rollback, version skew, and what to do
+  when a replica, a region, Redis or the ACME state is lost.
+  `ci/e2e/upgrade.sh <previous> <current>` (job `e2e (upgrade)`, against the
+  latest published release) checks the runbook: both versions accept the
+  config, serve side by side with identical answers, the old one drains a
+  request in flight on SIGTERM while `/readyz` says 503, both verify the one
+  audit log they wrote to, and the old one starts again on the new one's
+  state.
 
 ### Changed
 
