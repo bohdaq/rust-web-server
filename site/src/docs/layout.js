@@ -134,6 +134,10 @@ export function docsPage({ page, sidebar, base, prev, next, version }) {
 }
 
 export function docsIndex({ path, sidebar, base, pages, version }) {
+  // The maturity table from reference/maturity.md (its text before the first
+  // section), so the tiers have one home; versions without the page show none.
+  const maturity = pages.get(`${base}/reference/maturity/`);
+  const tiers = maturity?.html.split(/<h2[\s>]/)[0];
   return shell({
     path,
     sidebar,
@@ -145,6 +149,7 @@ export function docsIndex({ path, sidebar, base, pages, version }) {
         <p class="docs-lead">Run rws from one config file, or build on it as a Rust crate. Start with the quick start, then pick the part you need.</p>
         <nav class="docs-jump" aria-label="Sections">
           ${sidebar.map((group) => html`<a href=${`#${slug(group.label)}`}>${group.label}</a>`)}
+          ${tiers ? html`<a href="#module-maturity">Module maturity</a>` : nothing}
         </nav>
         <div class="docs-index">
           ${sidebar.map(
@@ -160,6 +165,13 @@ export function docsIndex({ path, sidebar, base, pages, version }) {
               </section>`,
           )}
         </div>
+        ${tiers
+          ? html`<section class="docs-maturity">
+              <h2 id="module-maturity">Module maturity</h2>
+              <div class="prose">${unsafeHTML(tiers)}</div>
+              <p><a href=${maturity.path}>How a module becomes production</a></p>
+            </section>`
+          : nothing}
       </article>`,
   });
 }

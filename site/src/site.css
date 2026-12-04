@@ -313,6 +313,8 @@ lit-material-jump-links.docs-toc::part(title) { font-weight: 600; }
 .docs-index ul { list-style: none; margin: var(--space-100) 0 0; padding: 0; display: grid; gap: var(--space-100); }
 .docs-index li { display: grid; }
 .docs-index li span { color: var(--md-sys-color-on-surface-variant); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.docs-maturity { margin-top: var(--space-600); }
+.docs-maturity h2 { font-size: var(--text-xl); line-height: var(--leading-xl); }
 
 /* Search dialog */
 .search-dialog {

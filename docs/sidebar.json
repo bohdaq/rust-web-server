@@ -656,6 +656,10 @@
         "link": "/reference/roadmap/"
       },
       {
+        "label": "Module maturity",
+        "link": "/reference/maturity/"
+      },
+      {
         "label": "Support policy",
         "link": "/reference/support-policy/"
       }

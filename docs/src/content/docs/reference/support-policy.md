@@ -38,6 +38,10 @@ user can depend on:
 - the admin API, the built-in MCP tools, metric and log field names, and
   documented HTTP behaviour.
 
+It covers [production](/reference/maturity/) modules. **Preview** modules
+can change incompatibly in a minor release, without a deprecation period;
+every such change is listed under **Changed** in the changelog with what to
+do.
 **How it's announced.** Every deprecation is listed under **Deprecated** in
 the [changelog](https://github.com/bohdaq/rust-web-server/blob/main/CHANGELOG.md)
 of the release that makes it, with the replacement, and on the next major
