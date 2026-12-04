@@ -144,6 +144,19 @@ fn hostname() -> String {
     if name.is_empty() { "-".to_string() } else { name }
 }
 
+/// Connect to `address`, trying each address it resolves to in turn
+/// (`localhost` may give `::1` before `127.0.0.1`).
+fn connect_tcp(address: &str) -> std::io::Result<TcpStream> {
+    let mut last = std::io::Error::other(format!("{address}: no address"));
+    for remote in std::net::ToSocketAddrs::to_socket_addrs(address)? {
+        match TcpStream::connect_timeout(&remote, Duration::from_secs(5)) {
+            Ok(stream) => return Ok(stream),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 enum Connection {
     None,
     Udp(UdpSocket),
@@ -205,7 +218,9 @@ pub struct Sender {
     wake: Condvar,
     connection: Mutex<Connection>,
     #[cfg(feature = "http2")]
-    tls: Option<std::sync::Arc<rustls::ClientConfig>>,
+    // `AssertUnwindSafe`: the config is only read after it's set, so a
+    // panic elsewhere can't leave it half-changed.
+    tls: Option<std::panic::AssertUnwindSafe<std::sync::Arc<rustls::ClientConfig>>>,
 }
 
 impl Sender {
@@ -229,7 +244,7 @@ impl Sender {
     #[cfg(feature = "http2")]
     #[doc(hidden)]
     pub fn with_tls(mut self, config: std::sync::Arc<rustls::ClientConfig>) -> Sender {
-        self.tls = Some(config);
+        self.tls = Some(std::panic::AssertUnwindSafe(config));
         self
     }
 
@@ -332,24 +347,18 @@ impl Sender {
                 Ok(Connection::Udp(socket))
             }
             Target::Tcp(address) => {
-                let remote = std::net::ToSocketAddrs::to_socket_addrs(address.as_str())?
-                    .next()
-                    .ok_or_else(|| std::io::Error::other(format!("{address}: no address")))?;
-                let stream = TcpStream::connect_timeout(&remote, Duration::from_secs(5))?;
+                let stream = connect_tcp(address)?;
                 stream.set_write_timeout(Some(Duration::from_secs(10)))?;
                 Ok(Connection::Tcp(stream))
             }
             #[cfg(feature = "http2")]
             Target::Tls(address) => {
-                let remote = std::net::ToSocketAddrs::to_socket_addrs(address.as_str())?
-                    .next()
-                    .ok_or_else(|| std::io::Error::other(format!("{address}: no address")))?;
                 let config = match &self.tls {
-                    Some(config) => config.clone(),
+                    Some(config) => config.0.clone(),
                     None => tls_config("", "", "").map_err(std::io::Error::other)?,
                 };
                 let tls = rustls::ClientConnection::new(config, server_name(address)?).map_err(std::io::Error::other)?;
-                let stream = TcpStream::connect_timeout(&remote, Duration::from_secs(5))?;
+                let stream = connect_tcp(address)?;
                 stream.set_write_timeout(Some(Duration::from_secs(10)))?;
                 // The handshake reads; a server that never answers mustn't hang the thread.
                 stream.set_read_timeout(Some(Duration::from_secs(10)))?;

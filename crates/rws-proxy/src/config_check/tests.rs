@@ -91,7 +91,11 @@ fn log_privacy_and_syslog_settings_are_checked() {
 #[test]
 fn cef_and_tls_syslog_settings_are_checked() {
     let good = check_str("log_format = \"cef\"\naccess_log_syslog = \"tls://logs.example\"\n");
+    // Without TLS compiled in, a tls:// target is the one mistake.
+    #[cfg(feature = "http2")]
     assert!(good.is_ok(), "{:?}", good);
+    #[cfg(not(feature = "http2"))]
+    assert!(good.errors.len() == 1 && has(&good.errors, "needs a build with TLS"), "{:?}", good.errors);
     let bad = check_str("log_format = \"leef\"\n");
     assert!(has(&bad.errors, "\"cef\""), "{:?}", bad.errors);
     #[cfg(feature = "http2")]
