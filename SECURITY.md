@@ -39,7 +39,8 @@ Every six months a minor release is named LTS and gets security and
 critical bug fixes for twelve months on a `<minor>.x` branch (for example
 `18.20.x` → `18.20.1`, `18.20.2`). Other releases are supported until the
 next minor: releases are additive within a major version, so upgrading to
-the newest 18.x is the supported path. The policy in full:
+the newest 18.x is the supported path. Deprecated APIs and settings keep
+working until the next major version, for at least six months. The policy in full:
 [Support policy](https://rws8.tech/docs/reference/support-policy/).
 
 ## Verifying a release

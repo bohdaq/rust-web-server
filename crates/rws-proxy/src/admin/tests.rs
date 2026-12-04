@@ -654,7 +654,7 @@ fn the_audit_log_is_appended_to_a_file() {
     assert!(text.lines().any(|line| line.starts_with('{') && line.contains(r#""path":"/admin/api/v1/maintenance""#) && line.contains(r#""user":"deploy-bot""#)), "{text}");
 }
 
-// ── 18.33.0: the audit log's hash chain ──────────────────────────────────────
+// ── 18.28.0: the audit log's hash chain ──────────────────────────────────────
 
 fn entry_json(n: u64) -> String {
     access::AuditEntry {
@@ -739,7 +739,7 @@ fn a_removed_or_reordered_entry_breaks_the_next_prev() {
 
 #[test]
 fn entries_from_before_the_chain_are_accepted_until_it_starts() {
-    // A pre-18.33 file, then entries appended by 18.33: the first chained
+    // A pre-18.28 file, then entries appended by 18.28: the first chained
     // line's prev is the hash of the last old line.
     let old = vec![entry_json(0), entry_json(1)];
     let mut lines = old.clone();
@@ -773,7 +773,7 @@ fn a_file_continuing_a_rotated_one_says_so() {
 fn the_audit_file_is_chained_across_restarts_and_verified_by_the_api() {
     let _g = crate::test_env::lock();
     let file = crate::test_env::TempPath::new("admin-audit-chain.log");
-    // A line written before 18.33.
+    // A line written before 18.28.
     std::fs::write(&*file, format!("{}\n", entry_json(0))).unwrap();
     access::set_audit_file(file.as_str());
     let api = team();

@@ -187,7 +187,7 @@ impl Middleware for LogLayer {
         };
         let path = request.request_uri.split('?').next().unwrap_or(&request.request_uri);
         let mut client_ip = crate::ip_filter::client_ip(request, &connection.client.ip);
-        // The access log's IP anonymisation applies here too (18.33.0); the
+        // The access log's IP anonymisation applies here too (18.28.0); the
         // configuration is only looked at when something is on.
         if crate::server_config::log_privacy::maybe_active() {
             let config = crate::server_config::ServerConfig::current();

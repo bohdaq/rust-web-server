@@ -46,7 +46,7 @@ rws ctl logs [-n 100] [-f]             # recent access-log lines; -f follows
 rws ctl traffic [--week | --month | --hours N] [--host example.com]
 rws ctl whoami                         # the token's user and role
 rws ctl audit [-n 50]                  # recent changes: who, what, when
-rws ctl audit --verify [FILE]          # check the audit log's hash chain (18.33.0)
+rws ctl audit --verify [FILE]          # check the audit log's hash chain (18.28.0)
 ```
 
 It finds the server the way the server finds its settings: `--admin
@@ -184,7 +184,7 @@ lines (one per change, for your log shipper). Reads aren't recorded.
 
 ### A tamper-evident audit log
 
-Since 18.33.0 every line rws appends to `audit_log` ends with two more
+Since 18.28.0 every line rws appends to `audit_log` ends with two more
 fields, which make the file a hash chain:
 
 ```json
@@ -205,7 +205,7 @@ rws ctl audit --verify audit.log.3     # a copy or an archived file, here, witho
 
 `--verify` exits 1 when the chain is broken (`--json` prints the report).
 
-- **Existing files** keep working: lines written before 18.33 have no hash
+- **Existing files** keep working: lines written before 18.28 have no hash
   and are accepted until the first chained line, whose `prev` covers the last
   of them. A line without a hash *after* the chain started is reported.
 - **Restarts** continue the chain from the file's last line. rws keeps the
@@ -262,7 +262,7 @@ All under `/admin/api/v1/`, JSON in and out.
 | `GET /status` | Version, process id, uptime, readiness, `maintenance` and `maintenance_until` (when it turns off by itself, Unix seconds or `null`; 18.38.0), compile-time features, the main, redirect and admin listeners, and `disk`: each directory rws writes to with `free_bytes`, `total_bytes` and `low` (under `min_free_disk`, 18.15.0) |
 | `GET /whoami` | The caller: `{"user":"deploy-bot","role":"operator","via":"token"}` (`via`: `token` or `oidc`; 18.22.0) |
 | `GET /audit?n=100` | The newest changes and refused attempts, newest first (at most 1000): `at`, `time`, `user`, `role`, `via`, `address`, `method`, `path`, `detail` (body, secrets redacted), `status`, `node` |
-| `GET /audit/verify` | Check the `audit_log` file's [hash chain](#a-tamper-evident-audit-log) (18.33.0): `{"file":…,"ok":true,"entries":12,"chained":10,"unchained":2,"continues_from":null,"broken":null}`; when broken, `"broken":{"line":7,"reason":"…"}`. `404` without an `audit_log` file |
+| `GET /audit/verify` | Check the `audit_log` file's [hash chain](#a-tamper-evident-audit-log) (18.28.0): `{"file":…,"ok":true,"entries":12,"chained":10,"unchained":2,"continues_from":null,"broken":null}`; when broken, `"broken":{"line":7,"reason":"…"}`. `404` without an `audit_log` file |
 | `GET /auth` | Without credentials: how to sign in, `{"token":true,"oidc":false}` (the UI's login page) |
 | `GET /config` | Every `RWS_CONFIG_*` setting in effect; values of names with `SECRET`, `PASSWORD` or `TOKEN` read `(hidden)` |
 | `GET /config/file` | The configuration file, for role `admin` (18.38.0): `{"enabled":true,"path":"/etc/rws/rws.config.toml","editable":true,"reason":null,"content":"…","sha256":"…","modified":1763290000}`. Without `[admin] edit_config = true`, or when the file can't be edited, `content` is `null` and `reason` says why |

@@ -1239,7 +1239,7 @@ impl Middleware for OtelLayer {
             Err(_) => 500,
         };
         root.set_http_status(status);
-        // The access log's OTLP record carries this span (18.33.0).
+        // The access log's OTLP record carries this span (18.28.0).
         if let Ok(response) = &mut result {
             logs::put_trace(response, logs::TraceIds { trace_id: root.trace_id, span_id: root.span_id, sampled: root.sampled });
         }

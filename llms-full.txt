@@ -371,7 +371,7 @@ curl http://localhost:7878/hello/rws
 Hello, rws!
 ```
 
-Without a certificate `run_tls` serves plain HTTP/1.1 on port 7878; give it `--tls-cert-file` and `--tls-key-file` and the same app answers HTTPS, HTTP/2 and HTTP/3. Requests no route matches fall through to static files in the working directory. Stop the server with Ctrl+C.
+Without a certificate `run_tls` serves plain HTTP/1.1 on port 7878; give it `--tls-cert-file` and `--tls-key-file` and the same app answers HTTPS and HTTP/2 (run `Server::run_quic(app)` beside it for HTTP/3). Requests no route matches fall through to static files in the working directory. Stop the server with Ctrl+C.
 
 ## 3. A database
 
@@ -2278,11 +2278,11 @@ don't use them.
 | `RWS_CONFIG_ACCESS_LOG` | (stdout) | path | Append access-log lines to this file instead of stdout (since 18.1.0). Opened at the first line; `SIGUSR1` reopens it (for logrotate). Read at startup. See [Logs](/deployment/observability/#writing-to-a-file). |
 | `RWS_CONFIG_ACCESS_LOG_MAX_SIZE` | `100M` | bytes (`K`/`M`/`G` suffixes) | Rotate the access-log file when the next lines would take it past this size: `access.log` → `access.log.1` …. `0` never rotates (leave it to logrotate and `SIGUSR1`). The default was `0` before 18.15.0. |
 | `RWS_CONFIG_ACCESS_LOG_KEEP` | `5` | integer | Rotated access-log files to keep; `0` empties the file instead of keeping any. |
-| `RWS_CONFIG_ACCESS_LOG_ANONYMIZE_IP` | `off` | `off`, `truncate`, `hash` | Client addresses in access-log lines, OTLP log records and `recent_requests`: `truncate` keeps an IPv4 /24 or IPv6 /48, `hash` writes a keyed pseudonym (since 18.33.0). An unknown value truncates. Hot-reloadable. See [Anonymised addresses](/deployment/observability/#anonymised-addresses-and-redaction). |
+| `RWS_CONFIG_ACCESS_LOG_ANONYMIZE_IP` | `off` | `off`, `truncate`, `hash` | Client addresses in access-log lines, OTLP log records and `recent_requests`: `truncate` keeps an IPv4 /24 or IPv6 /48, `hash` writes a keyed pseudonym (since 18.28.0). An unknown value truncates. Hot-reloadable. See [Anonymised addresses](/deployment/observability/#anonymised-addresses-and-redaction). |
 | `RWS_CONFIG_ACCESS_LOG_IP_HASH_SECRET` | (none) | string | The HMAC-SHA256 key for `access_log_anonymize_ip = "hash"`; without it `hash` truncates. Hidden in startup output and `/admin/api/v1/config`. |
-| `RWS_CONFIG_LOG_REDACT_QUERY` | (none) | comma list | Query parameter names whose values are logged as `REDACTED` in paths and `Referer`s, e.g. `token,api_key` (since 18.33.0). Hot-reloadable. |
-| `RWS_CONFIG_LOG_REDACT_HEADERS` | (none) | comma list | Header names whose values are logged as `REDACTED`, besides `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie`, which never are logged (since 18.33.0). Hot-reloadable. |
-| `RWS_CONFIG_ACCESS_LOG_SYSLOG` | (none) | `udp://host:port`, `tcp://host:port`, `unix:///path` | Also send access-log lines to this syslog server as RFC 5424 messages (TCP: octet counting), from a background thread (since 18.33.0). Port 514 when left out. Read at startup. See [Syslog](/deployment/observability/#syslog). |
+| `RWS_CONFIG_LOG_REDACT_QUERY` | (none) | comma list | Query parameter names whose values are logged as `REDACTED` in paths and `Referer`s, e.g. `token,api_key` (since 18.28.0). Hot-reloadable. |
+| `RWS_CONFIG_LOG_REDACT_HEADERS` | (none) | comma list | Header names whose values are logged as `REDACTED`, besides `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie`, which never are logged (since 18.28.0). Hot-reloadable. |
+| `RWS_CONFIG_ACCESS_LOG_SYSLOG` | (none) | `udp://host:port`, `tcp://host:port`, `unix:///path` | Also send access-log lines to this syslog server as RFC 5424 messages (TCP: octet counting), from a background thread (since 18.28.0). Port 514 when left out. Read at startup. See [Syslog](/deployment/observability/#syslog). |
 | `RWS_CONFIG_ACCESS_LOG_SYSLOG_FACILITY` | `local0` | facility name or 0–23 | The syslog facility of those messages. |
 | `RWS_CONFIG_MIN_FREE_DISK` | larger of 1% and 1G | size or `N%` | Below this much free space on its filesystem rws stops writing the access-log file and disk-cache entries (dropped and counted) until space returns; `0` turns it off (since 18.15.0). See [Disk safety](/deployment/observability/#disk-safety). |
 | `RWS_CONFIG_TRAFFIC_ENABLED` | on with the admin API | boolean | Count visitors (people, AI, bots) for the admin UI's Traffic page; `false` turns it off (since 18.15.0). |
@@ -24848,7 +24848,7 @@ kubectl logs -f deployment/my-rws-app
 
 ### Anonymised addresses and redaction
 
-Since 18.33.0 the access log can leave out what it doesn't need to keep
+Since 18.28.0 the access log can leave out what it doesn't need to keep
 about people. All of it is off by default, and then every line is byte for
 byte what it was; the settings are hot-reloadable.
 
@@ -24884,7 +24884,7 @@ log_redact_headers          = ["x-api-key"]         # header values → REDACTED
 
 ### Syslog
 
-`access_log_syslog` (since 18.33.0) sends every access-log line to a syslog
+`access_log_syslog` (since 18.28.0) sends every access-log line to a syslog
 server too, besides stdout or the [file](#writing-to-a-file):
 
 ```toml
@@ -24911,7 +24911,7 @@ front for TLS).
 
 ### OTLP logs
 
-With `OTEL_LOGS_EXPORTER=otlp` (since 18.33.0) every access-log record also
+With `OTEL_LOGS_EXPORTER=otlp` (since 18.28.0) every access-log record also
 goes to an OpenTelemetry collector as an OTLP/HTTP JSON log record
 (`/v1/logs`), next to [metrics](#otlp-metrics-export) and
 [traces](#tracing):
@@ -25071,7 +25071,7 @@ rws ctl logs [-n 100] [-f]             # recent access-log lines; -f follows
 rws ctl traffic [--week | --month | --hours N] [--host example.com]
 rws ctl whoami                         # the token's user and role
 rws ctl audit [-n 50]                  # recent changes: who, what, when
-rws ctl audit --verify [FILE]          # check the audit log's hash chain (18.33.0)
+rws ctl audit --verify [FILE]          # check the audit log's hash chain (18.28.0)
 ```
 
 It finds the server the way the server finds its settings: `--admin
@@ -25209,7 +25209,7 @@ lines (one per change, for your log shipper). Reads aren't recorded.
 
 ### A tamper-evident audit log
 
-Since 18.33.0 every line rws appends to `audit_log` ends with two more
+Since 18.28.0 every line rws appends to `audit_log` ends with two more
 fields, which make the file a hash chain:
 
 ```json
@@ -25230,7 +25230,7 @@ rws ctl audit --verify audit.log.3     # a copy or an archived file, here, witho
 
 `--verify` exits 1 when the chain is broken (`--json` prints the report).
 
-- **Existing files** keep working: lines written before 18.33 have no hash
+- **Existing files** keep working: lines written before 18.28 have no hash
   and are accepted until the first chained line, whose `prev` covers the last
   of them. A line without a hash *after* the chain started is reported.
 - **Restarts** continue the chain from the file's last line. rws keeps the
@@ -25287,7 +25287,7 @@ All under `/admin/api/v1/`, JSON in and out.
 | `GET /status` | Version, process id, uptime, readiness, `maintenance` and `maintenance_until` (when it turns off by itself, Unix seconds or `null`; 18.38.0), compile-time features, the main, redirect and admin listeners, and `disk`: each directory rws writes to with `free_bytes`, `total_bytes` and `low` (under `min_free_disk`, 18.15.0) |
 | `GET /whoami` | The caller: `{"user":"deploy-bot","role":"operator","via":"token"}` (`via`: `token` or `oidc`; 18.22.0) |
 | `GET /audit?n=100` | The newest changes and refused attempts, newest first (at most 1000): `at`, `time`, `user`, `role`, `via`, `address`, `method`, `path`, `detail` (body, secrets redacted), `status`, `node` |
-| `GET /audit/verify` | Check the `audit_log` file's [hash chain](#a-tamper-evident-audit-log) (18.33.0): `{"file":…,"ok":true,"entries":12,"chained":10,"unchained":2,"continues_from":null,"broken":null}`; when broken, `"broken":{"line":7,"reason":"…"}`. `404` without an `audit_log` file |
+| `GET /audit/verify` | Check the `audit_log` file's [hash chain](#a-tamper-evident-audit-log) (18.28.0): `{"file":…,"ok":true,"entries":12,"chained":10,"unchained":2,"continues_from":null,"broken":null}`; when broken, `"broken":{"line":7,"reason":"…"}`. `404` without an `audit_log` file |
 | `GET /auth` | Without credentials: how to sign in, `{"token":true,"oidc":false}` (the UI's login page) |
 | `GET /config` | Every `RWS_CONFIG_*` setting in effect; values of names with `SECRET`, `PASSWORD` or `TOKEN` read `(hidden)` |
 | `GET /config/file` | The configuration file, for role `admin` (18.38.0): `{"enabled":true,"path":"/etc/rws/rws.config.toml","editable":true,"reason":null,"content":"…","sha256":"…","modified":1763290000}`. Without `[admin] edit_config = true`, or when the file can't be edited, `content` is `null` and `reason` says why |
@@ -26384,7 +26384,7 @@ This page is a quick-reference index — click through to docs.rs for the comple
 | `Server` | `server` | TCP listener, thread pool, TLS acceptor, and request loop. `Server::continue_response` / `expectation_failed_response` implement `Expect: 100-continue` / 417 on HTTP/1.1 |
 | `server::REQUEST_HEAD_TIMEOUT` | `server` | 30 s: a request head must complete within this of its first byte, else `408` |
 | `ServerConfig` | `server_config` | Typed snapshot of per-instance config (CORS, CSP, `client_hints`, `static_cache_control`, log format). `ServerConfig::current()` is the shared per-request snapshot; call `server_config::invalidate()` after a direct `std::env::set_var` |
-| `LogPrivacy`, `AnonymizeIp` | `server_config::log_privacy` | The access log's privacy settings (18.33.0): IP anonymisation (`truncate`, keyed `hash`), header and query-parameter redaction; `ServerConfig::log_privacy`. See [Anonymised addresses](/deployment/observability/#anonymised-addresses-and-redaction) |
+| `LogPrivacy`, `AnonymizeIp` | `server_config::log_privacy` | The access log's privacy settings (18.28.0): IP anonymisation (`truncate`, keyed `hash`), header and query-parameter redaction; `ServerConfig::log_privacy`. See [Anonymised addresses](/deployment/observability/#anonymised-addresses-and-redaction) |
 | `ConfigSnapshot` | `config_reload` | Hot-reloadable values, read with `config_reload::current()`. See [Hot reload](/features/hot-reload/) |
 | `config_reload::reload` / `config_reload::on_reload` | `config_reload` | Re-read `rws.config.toml` (also on `SIGHUP` and `POST /admin/config/reload`); register a closure run after every reload |
 | `ConfigReport` | `config_check` | Result of `config_check::check_file` / `check_str` (what `rws --check` runs): `errors`, `warnings`, `.is_ok()`, `.render(path)`, `.render_json(path)`. See [Config file](/configuration/config-file/) |
@@ -26513,7 +26513,7 @@ This page is a quick-reference index — click through to docs.rs for the comple
 | `LlmProxy` / `Provider` / `Api` | `llm` | One endpoint in front of OpenAI-compatible and Anthropic providers: virtual keys, provider fallback before the first byte, token budgets (memory or Redis), `rws_llm_*` metrics (18.9.0). See [LLM proxy](/proxy/llm-proxy/) |
 | `Mirror` / `MirrorLayer` | `proxy::mirror` | Copy a share of requests to other backends, fire-and-forget, through a bounded queue (18.11.0). See [Request mirroring](/proxy/config-driven/#request-mirroring) |
 | `AdminApi` / `AdminConfig` | `admin` | The admin API on its own listener behind a bearer token: `start(&config)`, or drive `AdminApi` as an `Application` (18.10.0). See [Admin API](/deployment/admin/) |
-| `admin::access::ChainReport`, `verify_chain`, `chain_line`, `line_hash` | `admin` | The audit log's hash chain: each file line's `prev`/`hash`, and its check (18.33.0). See [A tamper-evident audit log](/deployment/admin/#a-tamper-evident-audit-log) |
+| `admin::access::ChainReport`, `verify_chain`, `chain_line`, `line_hash` | `admin` | The audit log's hash chain: each file line's `prev`/`hash`, and its check (18.28.0). See [A tamper-evident audit log](/deployment/admin/#a-tamper-evident-audit-log) |
 | `WasmLayer` | `wasm_plugin` | WebAssembly middleware: a core module with no imports, fuel and memory limits, request and response hooks (`wasm-plugins` feature, 18.10.0). See [WebAssembly plugins](/features/wasm-plugins/) |
 | `UsageParser` / `Usage` | `llm` | Token usage out of a provider response fed in pieces, JSON or event stream (18.9.0) |
 | `InputRequired` / `PromptReply` | `mcp` | MCP 2026-07-28 multi round-trip requests: what a tool (`McpContent::input_required`) or prompt (`.prompt_with_context`) needs from the client — `.elicit`, `.sample`, `.list_roots`, `.state` (signed). See [Asking the client for input](/mcp/tools/#asking-the-client-for-input-mcp-2026-07-28) |
@@ -26574,7 +26574,7 @@ This page is a quick-reference index — click through to docs.rs for the comple
 | Type / Trait | Module | Description |
 |---|---|---|
 | `Log` | `log` | Access log lines: `Log::json` / `Log::combined` return one line; `Log::log_access` buffers per thread; `Log::flush_access_log()` writes now. See [Observability](/deployment/observability/) |
-| `log::syslog::Sender`, `log::syslog::Target` | `log` | Access-log lines to syslog as RFC 5424 messages over UDP, TCP (octet counting) or a Unix socket (18.33.0). See [Syslog](/deployment/observability/#syslog) |
+| `log::syslog::Sender`, `log::syslog::Target` | `log` | Access-log lines to syslog as RFC 5424 messages over UDP, TCP (octet counting) or a Unix socket (18.28.0). See [Syslog](/deployment/observability/#syslog) |
 | `OtelLayer` | `otel` | HTTP server root span, W3C `traceparent` propagation, stdout or OTLP export. See [Tracing](/features/tracing/) |
 | `otel::setup` / `setup_from_env` / `setup_with_exporter` | `otel` | Initialize the global tracer once at startup (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_SAMPLER_ARG`) |
 | `otel::shutdown` / `otel::flush` | `otel` | Flush buffered spans; call `shutdown()` before exit |
@@ -26590,7 +26590,7 @@ This page is a quick-reference index — click through to docs.rs for the comple
 | `TracingConfig` | `otel` | Service name, exporter, sample rate, batch size |
 | `ExporterConfig` | `otel` | Built-in exporter choice |
 | `otel::metrics::MetricsExportConfig`, `otel::metrics::start` / `start_from_env` | `otel` | Push `http.server.request.duration` over OTLP/HTTP every interval. See [OTLP metrics export](/deployment/observability/#otlp-metrics-export) |
-| `otel::logs::LogsExportConfig`, `otel::logs::start` / `start_from_env`, `otel::logs::TraceIds` | `otel` | Access-log records as OTLP/HTTP JSON logs, with the request's trace and span ids (18.33.0). See [OTLP logs](/deployment/observability/#otlp-logs) |
+| `otel::logs::LogsExportConfig`, `otel::logs::start` / `start_from_env`, `otel::logs::TraceIds` | `otel` | Access-log records as OTLP/HTTP JSON logs, with the request's trace and span ids (18.28.0). See [OTLP logs](/deployment/observability/#otlp-logs) |
 | `otel::parse_headers`, `otel::traces_configured` | `otel` | `OTEL_EXPORTER_OTLP_HEADERS` syntax; whether the environment asks for trace export |
 | `metrics::http::observe` | `metrics` | Record a request in `http_server_request_duration_seconds` (the server core does it for every request) |
 | `metrics::exposition::protobuf` / `accepts_protobuf` | `metrics` | Prometheus protobuf exposition (native histograms) and its `Accept` negotiation |
@@ -28515,6 +28515,45 @@ LTS lines so far:
 "Critical" means data loss, a crash or hang reachable by clients, a
 regression that stops a documented configuration from working, or a broken
 certificate renewal. New features never go to an LTS line.
+
+## Deprecations
+
+Deprecating something announces that it will go in a future major version;
+until then it keeps working exactly as before. This covers everything a
+user can depend on:
+
+- the Rust API (public items of `rust-web-server` and its workspace crates),
+- settings (`RWS_CONFIG_*` variables, `rws.config.toml` keys and tables,
+  command-line flags),
+- the admin API, the built-in MCP tools, metric and log field names, and
+  documented HTTP behaviour.
+
+**How it's announced.** Every deprecation is listed under **Deprecated** in
+the [changelog](https://github.com/bohdaq/rust-web-server/blob/main/CHANGELOG.md)
+of the release that makes it, with the replacement, and on the next major
+version's migration page. A Rust item gets `#[deprecated(since = "…", note =
+"use …")]`, so the compiler names the replacement; a setting gets a warning
+at startup and from `rws --check`; an admin API endpoint or MCP tool says so
+in its description.
+
+**How long it stays.** A deprecated item, setting or endpoint keeps working
+for the rest of its major version, and is removed no sooner than **six
+months** after the release that deprecated it — **twelve months** when
+that release is (or is older than) a supported LTS line, so an LTS user
+always sees the warning for a whole LTS period before the removal reaches
+them. Removal happens only in a major release.
+
+**What it needs.** Nothing is deprecated without a working replacement in
+the same release, except where the feature itself has to go: a protocol
+or standard rws implements dropped it, or it can't be kept secure.
+
+**Exceptions.** A security fix may change behaviour in a minor or patch
+release when keeping the old behaviour would leave users exposed; it is
+listed under **Security** in the changelog with what to change. Features
+of an outside specification (MCP, ACME, Gateway API) follow that
+specification's own schedule: for example, the MCP features deprecated by
+the 2026-07-28 revision stay until their twelve-month runway ends in July
+2027, and go no earlier than rws 19.0.
 
 ## Security fixes
 

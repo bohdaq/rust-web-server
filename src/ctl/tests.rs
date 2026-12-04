@@ -225,7 +225,7 @@ fn whoami_and_audit() {
     assert!(out.starts_with("TIME") && out.contains("admin (admin)") && out.contains("PUT /maintenance"), "{out}");
 }
 
-/// 18.33.0: `audit --verify FILE` checks a copy of the audit log offline.
+/// 18.28.0: `audit --verify FILE` checks a copy of the audit log offline.
 #[test]
 fn audit_verify_checks_a_file_without_the_api() {
     use crate::admin::access::{chain_line, line_hash, AuditEntry, CHAIN_START};

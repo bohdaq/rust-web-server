@@ -179,7 +179,7 @@ pub struct ServerConfig {
     // ── Server internals ──────────────────────────────────────────────────────
     /// `RWS_CONFIG_LOG_FORMAT` — `"json"` or `"combined"`. Default: `"json"`.
     pub log_format: String,
-    /// What the access log may say about clients (18.33.0):
+    /// What the access log may say about clients (18.28.0):
     /// `RWS_CONFIG_ACCESS_LOG_ANONYMIZE_IP`, `RWS_CONFIG_LOG_REDACT_HEADERS`,
     /// `RWS_CONFIG_LOG_REDACT_QUERY`. Default: all off.
     pub log_privacy: LogPrivacy,

@@ -14,7 +14,7 @@
 //!   the body with secrets redacted, the status — kept in memory (the last
 //!   [`AUDIT_CAPACITY`]) and appended to `[admin] audit_log` when set. MCP
 //!   tools that change the server record here too.
-//! - **Tamper evidence** (18.33.0): each line appended to the file carries
+//! - **Tamper evidence** (18.28.0): each line appended to the file carries
 //!   `prev` (the SHA-256 of the line before it) and `hash` (of itself), so
 //!   [`verify_chain`] — `GET /admin/api/v1/audit/verify`, `rws ctl audit
 //!   --verify [FILE]` — finds an edited, removed or inserted entry.
@@ -229,7 +229,7 @@ pub fn set_audit_file(path: &str) {
     audit.chain_prev = chain_prev;
 }
 
-// ── The hash chain (18.33.0) ─────────────────────────────────────────────────
+// ── The hash chain (18.28.0) ─────────────────────────────────────────────────
 //
 // Each line appended to the file ends with `"prev":"<P>","hash":"<H>"}`:
 // P is the SHA-256 (hex) of the whole line before it in the file (64 zeros
@@ -237,7 +237,7 @@ pub fn set_audit_file(path: &str) {
 // up to and including `"prev":"<P>"` and the closing `}` — i.e. the line
 // without its `,"hash":"<H>"`. Editing a line breaks its H; removing,
 // inserting or reordering lines breaks the next line's P. Lines without
-// them (written before 18.33) are accepted until the first chained line.
+// them (written before 18.28) are accepted until the first chained line.
 
 /// The `prev` of a chain's first line.
 pub const CHAIN_START: &str = "0000000000000000000000000000000000000000000000000000000000000000";

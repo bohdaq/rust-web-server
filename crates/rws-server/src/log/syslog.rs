@@ -1,4 +1,4 @@
-//! Access-log lines to a syslog server (18.33.0, #102): RFC 5424 messages
+//! Access-log lines to a syslog server (18.28.0, #102): RFC 5424 messages
 //! over UDP, TCP (octet-counting framing, RFC 6587 §3.4.1) or a Unix
 //! datagram socket such as `/dev/log`.
 //!
