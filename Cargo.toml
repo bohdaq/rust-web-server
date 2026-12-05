@@ -270,7 +270,7 @@ http-body-util = { version = "0.1.5", optional = true }
 kube = { version = "4.2", default-features = false, features = ["client", "runtime", "rustls-tls", "aws-lc-rs"], optional = true }
 k8s-openapi = { version = "0.28", default-features = false, features = ["v1_32", "std"], optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
-wasmtime = { version = "49.0", default-features = false, features = ["cranelift", "runtime", "std", "anyhow"], optional = true }
+wasmtime = { version = "51.0", default-features = false, features = ["cranelift", "runtime", "std", "anyhow"], optional = true }
 # Not quinn's default "rustls-ring": two rustls crypto providers in one build
 # make rustls::ClientConfig::builder() panic ("Could not automatically
 # determine the process-level CryptoProvider") for every outbound TLS client.
