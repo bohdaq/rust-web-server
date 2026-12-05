@@ -154,6 +154,18 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **SIGTERM on the `http1`-only build**: the synchronous server
+  (`--no-default-features --features http1`) was killed by SIGTERM at once
+  (exit status 143) — its handler came from `ctrlc`, which takes SIGTERM only
+  with a feature that wasn't enabled (and that would also have taken SIGHUP
+  from config reload). It now shuts down as the async builds do:
+  `/readyz` answers `503` at once, it keeps serving for
+  `shutdown_delay_secs`, stops accepting, waits up to `shutdown_timeout_secs`
+  for running handlers and exits 0. Idle keep-alive connections no longer
+  hold the exit up for their 30 s read timeout, and open ones get
+  `Connection: close`. SIGHUP still reloads; SIGINT still stops at once.
+  [Graceful shutdown](https://rws8.tech/deployment/kubernetes/#graceful-shutdown).
+
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3
