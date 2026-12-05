@@ -61,6 +61,7 @@ pub(crate) mod sendfile;
 pub mod per_core;
 #[doc(hidden)]
 pub mod framing;
+pub(crate) mod sync_shutdown;
 pub mod proxy_protocol;
 pub mod tls_tunnel;
 
@@ -480,8 +481,13 @@ impl Server {
                 }
             }
 
-            let keep_alive = framing::keep_alive(&request);
+            // After the accept loop has stopped, a connection closes after
+            // this response rather than wait for another request.
+            let keep_alive = framing::keep_alive(&request) && !sync_shutdown::stopping();
 
+            // Counted until the response is written: a graceful shutdown
+            // waits for it (`sync_shutdown::drain`).
+            let _in_flight = crate::metrics::InFlight::start();
             let started = std::time::Instant::now();
             // The handler runs on this thread, which owns the socket: its
             // `103`s are written once it returns, before the response.
@@ -808,35 +814,46 @@ impl Server {
 
     /// Accepts TCP connections in a loop and dispatches each to the thread pool.
     ///
-    /// When built with the `http1` feature, Ctrl+C and SIGTERM stop the accept
-    /// loop gracefully: `SERVER_READY` is cleared and the pool drains all
-    /// in-flight connections before returning.
+    /// When built with the `http1` feature, SIGTERM and SIGINT (Ctrl+C) stop
+    /// the server gracefully, as in the async builds (since 18.41.0 for
+    /// SIGTERM): after a SIGTERM `/readyz` answers `503` at once while the loop
+    /// keeps accepting for `shutdown_delay_secs`; then it stops accepting and
+    /// waits up to `shutdown_timeout_secs` for handlers that are still running
+    /// before returning. SIGINT skips the delay and the wait. Idle keep-alive
+    /// connections don't hold it up; open ones get `Connection: close` on
+    /// their next response. SIGHUP reloads the configuration.
     ///
     /// For TLS/HTTP2/HTTP3 use [`Server::run_tls`].
     pub fn run(listener: TcpListener,
                pool: ThreadPool,
                app: impl Application + Send + 'static + Clone) {
-        mark_serving();
         #[cfg(feature = "http1")]
         {
-            use std::sync::Arc;
-            use std::sync::atomic::{AtomicBool, Ordering};
+            use std::sync::atomic::Ordering;
+            use sync_shutdown::{Shutdown, Signal, Step};
 
-            let shutdown = Arc::new(AtomicBool::new(false));
-            let s = shutdown.clone();
-            if let Err(e) = ctrlc::set_handler(move || {
-                s.store(true, Ordering::SeqCst);
-            }) {
-                eprintln!("unable to install signal handler: {}", e);
-            }
+            // Handlers first: a SIGTERM that arrives once `/readyz` says 200
+            // must find them in place.
+            sync_shutdown::install();
             crate::config_reload::install_sighup_handler();
+            mark_serving();
             if let Err(e) = listener.set_nonblocking(true) {
                 eprintln!("unable to set non-blocking listener: {}", e);
             }
 
-            loop {
-                if shutdown.load(Ordering::SeqCst) {
-                    break;
+            let config = crate::server_config::ServerConfig::current();
+            let mut shutdown = Shutdown::new(Duration::from_secs(config.shutdown_delay_secs));
+            let timeout = Duration::from_secs(config.shutdown_timeout_secs);
+            let stopped_by = loop {
+                match shutdown.step(sync_shutdown::received(), std::time::Instant::now()) {
+                    Step::Serve => {}
+                    Step::NotReady(delay) => {
+                        crate::metrics::SERVER_READY.store(false, Ordering::SeqCst);
+                        #[cfg(unix)]
+                        crate::systemd::stopping();
+                        println!("SIGTERM: not ready; draining in {} s (shutdown_delay_secs)", delay.as_secs());
+                    }
+                    Step::Stop(signal) => break Some(signal),
                 }
                 if crate::config_reload::RELOAD_REQUESTED
                     .compare_exchange(true, false, Ordering::SeqCst, Ordering::Relaxed)
@@ -846,6 +863,8 @@ impl Server {
                 }
                 match listener.accept() {
                     Ok((stream, peer_addr)) => {
+                        // The listener is non-blocking; connections must not be.
+                        let _ = stream.set_nonblocking(false);
                         Server::dispatch_connection(stream, peer_addr, &pool, app.clone());
                     }
                     Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -853,21 +872,36 @@ impl Server {
                     }
                     Err(e) => {
                         eprintln!("accept error: {}", e);
-                        break;
+                        break None;
                     }
                 }
-            }
+            };
 
-            crate::metrics::SERVER_READY.store(false, std::sync::atomic::Ordering::SeqCst);
+            drop(listener);
+            sync_shutdown::set_stopping();
+            crate::metrics::SERVER_READY.store(false, Ordering::SeqCst);
             #[cfg(unix)]
             crate::systemd::stopping();
-            println!("Shutting down — waiting for in-flight connections to finish");
-            pool.join();
+            match stopped_by {
+                Some(Signal::Interrupt) => println!("\nShutting down gracefully (SIGINT)."),
+                Some(Signal::Terminate) => {
+                    println!("\nShutting down gracefully (SIGTERM).");
+                    sync_shutdown::drain(timeout);
+                }
+                None => {
+                    sync_shutdown::drain(timeout);
+                }
+            }
+            // Not `pool.join()`: a worker waiting on an idle keep-alive
+            // connection would hold the exit up for its 30 s read timeout.
+            // Dropping the pool detaches its workers; they end with the process.
+            drop(pool);
             println!("Server stopped");
         }
 
         #[cfg(not(feature = "http1"))]
         {
+            mark_serving();
             for boxed_stream in listener.incoming() {
                 match boxed_stream {
                     Err(e) => {
