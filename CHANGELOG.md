@@ -154,6 +154,13 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **Directory URLs carry their index file's validators** (#63): `/` and
+  `/dir/` (and `/dir`) served through an `index.html` now send the file's
+  `ETag` and `Last-Modified`, answer `If-None-Match` / `If-Modified-Since`
+  with `304`, and honour `Range` / `If-Range` (including a `416` length) like
+  a direct request for the file. Before, `/` sent no validators and a
+  directory URL's were the directory's, not the index file's.
+
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3

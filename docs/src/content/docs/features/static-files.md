@@ -7,6 +7,11 @@ description: How rust-web-server serves files from disk, the default directory l
 
 Any file under the process's working directory is served automatically — no configuration, no routes to register. `StaticResourceController` handles range requests, sets `ETag` / `Last-Modified` headers, negotiates gzip, and streams files larger than 256 KiB without loading them fully into memory.
 
+A directory URL that serves an `index.html` — `/`, `/dir/`, or `/dir` — is
+that file for caching and ranges too: the same `ETag` / `Last-Modified`
+revalidate it to `304`, and `Range` (with `If-Range`) answers with the file's
+bytes, exactly as a direct request for the file does.
+
 ### Browser caching
 
 Static files are sent with `Cache-Control: no-cache` (since 18.0.0; it was
