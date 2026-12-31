@@ -178,6 +178,56 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **SIGTERM on the `http1`-only build**: the synchronous server
+  (`--no-default-features --features http1`) was killed by SIGTERM at once
+  (exit status 143) — its handler came from `ctrlc`, which takes SIGTERM only
+  with a feature that wasn't enabled (and that would also have taken SIGHUP
+  from config reload). It now shuts down as the async builds do:
+  `/readyz` answers `503` at once, it keeps serving for
+  `shutdown_delay_secs`, stops accepting, waits up to `shutdown_timeout_secs`
+  for running handlers and exits 0. Idle keep-alive connections no longer
+  hold the exit up for their 30 s read timeout, and open ones get
+  `Connection: close`. SIGHUP still reloads; SIGINT still stops at once.
+  [Graceful shutdown](https://rws8.tech/deployment/kubernetes/#graceful-shutdown).
+- **Directory URLs carry their index file's validators** (#63): `/` and
+  `/dir/` (and `/dir`) served through an `index.html` now send the file's
+  `ETag` and `Last-Modified`, answer `If-None-Match` / `If-Modified-Since`
+  with `304`, and honour `Range` / `If-Range` (including a `416` length) like
+  a direct request for the file. Before, `/` sent no validators and a
+  directory URL's were the directory's, not the index file's.
+- **Homebrew install on Homebrew 7** (#71): `brew install bohdaq/tap/rws`
+  alone fails there ("This command requires the tap", then "untrusted
+  tap"). Every install instruction now adds and trusts the tap first
+  (`brew tap bohdaq/tap`, `brew trust bohdaq/tap`,
+  `brew install bohdaq/tap/rws`), and
+  [Installation](https://rws8.tech/docs/getting-started/installation/#homebrew)
+  says how to move from the old `bohdaq/rust-web-server` tap, which no
+  longer gets releases. `ci/check_docs.py` rejects an install line that
+  doesn't trust the tap, and the `Homebrew` workflow runs the page's
+  commands with Homebrew's latest release weekly, on macOS and Linux, for a
+  new install and for an upgrade from the old tap.
+- **HTTP/3 advertised on HTTP/2 responses** (#77): `Alt-Svc: h3=":<port>"`
+  was sent only on HTTP/1.1 responses, but browsers reach a site over
+  HTTP/2 and learn about HTTP/3 only from `Alt-Svc` there, so they never
+  switched. HTTP/2 and HTTP/1.1 responses over TLS now carry it, and only
+  once the QUIC listener has bound its UDP port (until it shuts down) —
+  previously HTTP/1.1 advertised `h3` even when that bind failed.
+  [HTTP/3: Alt-Svc](https://rws8.tech/docs/features/http3-quic/#alt-svc-advertisement).
+- **Large files over HTTP/2 and HTTP/3**: a static file over 256 KiB (the
+  size above which it is streamed) went out with a second `content-length`
+  from a leftover placeholder body, which contradicted the file's. HTTP/2
+  clients refuse that (curl: "Invalid HTTP header field … content-length"),
+  so such downloads failed before the first byte. A response that streams
+  its body (`stream_file`, `stream_pipe`) now ignores `content_range_list`
+  on HTTP/2 and HTTP/3, as HTTP/1.1 always did.
+- **Graceful shutdown no longer cuts off downloads** (#75): the drain after
+  `SIGTERM` waited only for handlers that were still running, and a static
+  file's handler returns before its body is sent, so a large download (or
+  any streamed response) was cut off when `shutdown_delay_secs` ended
+  (curl exit 18). A request now counts until its response is completely
+  sent, on HTTP/1.1 (`sendfile` included), HTTP/2 and HTTP/3; requests whose
+  body streams to the handler (#31) were not counted at all and now are.
+  [Graceful shutdown](https://rws8.tech/docs/deployment/kubernetes/#graceful-shutdown).
 - **`--spa-fallback` and `--directory-listing` flags; honest `--help`**
   (#64): the two static-file settings people reach for in the
   serve-a-folder flow (`cd dist && rws --spa-fallback=index.html`) had no
@@ -187,6 +237,30 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   `RWS_CONFIG_*` and link the full list. [CLI arguments](https://rws8.tech/docs/configuration/cli-args/)
   now lists every flag the parser accepts (`--tls` and eleven `--acme-*`
   flags were missing), and a test compares the page with the parser.
+- **The logo in the repository and the favicon rws serves** (#62) were
+  still the old red "RWS" square; rws8.tech uses the rack mark. `logo/` now
+  has the rack mark for light and dark backgrounds and as an app icon, in
+  SVG and 512/1024 px PNG, with a `README.md` for the palette and clear
+  space, and the built-in `/favicon.svg` is the mark's icon.
+  `site/scripts/logo.js` draws them from the site's mark, and CI checks they
+  match.
+- **Startup banner with automatic HTTPS** (#60): with `[acme]` on port 443
+  it said `Server is up and running at: http://localhost:443` — it is
+  printed when the listener binds, before ACME (or `tls = "internal"`)
+  provides the certificate, so it saw no TLS. It now shows the scheme the
+  listener will speak (a certificate file, `tls = "internal"` or ACME
+  domains mean `https`), the first non-wildcard ACME domain instead of
+  `localhost`, and no port when it is the scheme's default:
+  `https://demo.example.com`.
+- **Client disconnects no longer logged as errors** (#70, #78): a client
+  hanging up during the TLS handshake (`TLS handshake failed: Connection
+  reset by peer`) and an HTTP/3 client closing its connection normally
+  (`H3 stream accept error: … closed abruptly in the absence of any error`,
+  the QUIC `NO_ERROR` close) printed an error line each, filling the logs of
+  public servers. They now print only with `--verbose` (the handshake
+  failure metric still counts them); refused handshakes and HTTP/3 closes
+  with an error code are still printed, now with the client's address.
+  [Troubleshooting](https://rws8.tech/docs/reference/troubleshooting/#connections-a-client-ends-arent-errors).
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3
