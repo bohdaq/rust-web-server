@@ -7,6 +7,23 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ## Unreleased
 
+### Security
+
+- **serde_json 1.0.158 and wasmtime 51.0.2** (RUSTSEC-2026-0649, -0650,
+  -0659: a stack overflow when parsing untrusted JSON into `Value`,
+  unvalidated `RawValue`s from maps, non-UTF-8 error messages;
+  RUSTSEC-2026-0691 to -0693: a Wasm guest could corrupt host memory with
+  Winch's table operations or abort the host). rws's own JSON parsing is
+  hand-rolled; serde_json comes in with the `serde`, `sso` and
+  `gateway-api` features and through dependencies. wasmtime is used only
+  by the `wasm-plugins` feature.
+
+- **wasmtime 51.0.1** (RUSTSEC-2026-0633 to -0643 and -0646 to -0648:
+  memory corruption, host segfaults and panics a Wasm guest could cause,
+  missing Spectre guards on bulk memory operations, fuel that didn't bound
+  execution time). wasmtime is used only by the `wasm-plugins` feature;
+  the plugin API and its limits are unchanged.
+
 ### Added
 
 - **Admin identity: LDAP, SCIM, roles scoped to hosts** (#105):
