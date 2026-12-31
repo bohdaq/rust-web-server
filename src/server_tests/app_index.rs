@@ -52,12 +52,15 @@ fn file_retrieval() {
     let actual_text = response.content_range_list.get(0).unwrap().body.to_vec();
     assert_eq!(actual_text, expected_text.to_vec());
 
-    FileExt::copy_file(
-        vec![pwd.as_str(), "index.html"],
-        vec![pwd.as_str(), "index_copy.html"]
-    ).unwrap();
-
-    FileExt::delete_file("index.html").unwrap();
+    // Renamed away and back rather than deleted and copied: a rename keeps
+    // the file's inode and mtime, so the open-file cache's handle and every
+    // later test's validators stay those of the same file. A fresh copy got a
+    // new mtime that the cached handle didn't show for up to a second, and a
+    // test reading index.html right after saw two different Last-Modified
+    // values for one file.
+    let index = FileExt::build_path(&[pwd.as_str(), "index.html"]);
+    let moved = FileExt::build_path(&[pwd.as_str(), "index_copy.html"]);
+    std::fs::rename(&index, &moved).unwrap();
 
     let path = "/";
 
@@ -91,11 +94,7 @@ fn file_retrieval() {
     let actual_text = response.content_range_list.get(0).unwrap().body.to_vec();
     assert_eq!(actual_text, expected_text.to_vec());
 
-    FileExt::copy_file(
-        vec![pwd.as_str(), "index_copy.html"],
-        vec![pwd.as_str(), "index.html"]
-    ).unwrap();
-    FileExt::delete_file("index_copy.html").unwrap();
+    std::fs::rename(&moved, &index).unwrap();
 }
 
 #[test]
