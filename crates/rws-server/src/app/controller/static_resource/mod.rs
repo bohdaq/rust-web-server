@@ -116,12 +116,14 @@ impl StaticResourceController {
     #[doc(hidden)]
     pub fn process_general(request: &Request, mut response: Response, config: &ServerConfig) -> Response {
         // A directory URL whose directory has an `index.html` is that file (#63):
-        // without a Range, serve it exactly as a direct request for the file
-        // would be served — same bytes, compression, HEAD and validators. A
-        // Range (and OPTIONS, and anything the fast path declines) goes through
-        // the general path below, which evaluates the validators of the same
-        // index file.
-        if request.header(Header::_RANGE).is_none() {
+        // a GET/HEAD without a Range is served exactly as a direct request for
+        // the file would be — same bytes, compression, HEAD and validators. A
+        // Range, OPTIONS (which keeps its 204, #82) and anything the fast path
+        // declines go through the general path below, which evaluates the
+        // validators of the same index file.
+        if (request.method == METHOD.get || request.method == METHOD.head)
+            && request.header(Header::_RANGE).is_none()
+        {
             if let Some((index_fs_path, index_url_path)) = directory_index(request) {
                 if let Some(served) = Self::serve_file(request, &mut response, config, &index_fs_path, &index_url_path) {
                     return served;
