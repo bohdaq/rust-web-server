@@ -33,7 +33,7 @@ cross-cutting concern (auth, rate limits, caching, tracing, the reverse proxy) i
 `Middleware` added with `app.wrap(layer)`.
 
 Use it as:
-- **a static file server** — `brew install bohdaq/tap/rws && rws`, `cargo binstall rust-web-server`, or `docker run -p 7878:7878 bohdaq/rws`
+- **a static file server** — `brew tap bohdaq/tap && brew trust bohdaq/tap && brew install bohdaq/tap/rws && rws`, `cargo binstall rust-web-server`, or `docker run -p 7878:7878 bohdaq/rws`
 - **a config-driven proxy** — `[[route]]` / `[[upstream]]` in `rws.config.toml`, no code
 - **automatic HTTPS** — an `[acme]` section with `domains = [...]`
 - **a library** — `cargo add rust-web-server`

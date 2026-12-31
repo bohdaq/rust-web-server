@@ -14,9 +14,11 @@ Linux and macOS. Checks the release checksum, installs to `/usr/local/bin` or `~
 :::
 :::tab[Homebrew]
 ```bash
+brew tap bohdaq/tap
+brew trust bohdaq/tap
 brew install bohdaq/tap/rws
 ```
-macOS and Linux, x86_64 and arm64.
+macOS and Linux, x86_64 and arm64. Homebrew 6 and older: `brew install bohdaq/tap/rws` alone; [from the old tap](/getting-started/installation/#homebrew).
 :::
 :::tab[Cargo]
 ```bash

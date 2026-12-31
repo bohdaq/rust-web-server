@@ -53,7 +53,7 @@ The `web` preset brings typed extractors (`Path`, `Query`, `Json`, `Form`, `Stat
 No code needed: the same engine as a single binary.
 
 ```bash
-brew install bohdaq/tap/rws          # macOS / Linux — or: cargo binstall rust-web-server
+brew tap bohdaq/tap && brew trust bohdaq/tap && brew install bohdaq/tap/rws   # macOS / Linux — or: cargo binstall rust-web-server
 docker run -p 7878:7878 -v "$PWD:/srv" bohdaq/rws
 ```
 

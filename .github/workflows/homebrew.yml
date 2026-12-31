@@ -1,0 +1,38 @@
+name: Homebrew
+
+# Installs rws with Homebrew's latest release exactly as
+# getting-started/installation.md says (ci/e2e/homebrew.sh reads the
+# commands from the page): a new install on macOS and Linux, and an upgrade
+# from the old bohdaq/rust-web-server tap. Weekly as well as on changes,
+# because Homebrew itself changes: Homebrew 7 broke the documented one-line
+# install with no change on our side (#71).
+on:
+  push:
+    branches: [main]
+    paths: ["docs/src/content/docs/getting-started/installation.md", "ci/e2e/homebrew.sh", ".github/workflows/homebrew.yml"]
+  pull_request:
+    paths: ["docs/src/content/docs/getting-started/installation.md", "ci/e2e/homebrew.sh", ".github/workflows/homebrew.yml"]
+  schedule:
+    - cron: "41 6 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "macOS, new install", os: macos-latest, args: "" }
+          - { name: "macOS, from the old tap", os: macos-latest, args: "--migrate" }
+          - { name: "Linux, new install", os: ubuntu-latest, args: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Homebrew on PATH (Linux runners have it, not on PATH)
+        if: runner.os == 'Linux'
+        run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+      - run: ci/e2e/homebrew.sh ${{ matrix.args }}

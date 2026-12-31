@@ -15,7 +15,7 @@ cross-cutting concern (auth, rate limits, caching, tracing, the reverse proxy) i
 `Middleware` added with `app.wrap(layer)`.
 
 Use it as:
-- **a static file server** — `brew install bohdaq/tap/rws && rws`, `cargo binstall rust-web-server`, or `docker run -p 7878:7878 bohdaq/rws`
+- **a static file server** — `brew tap bohdaq/tap && brew trust bohdaq/tap && brew install bohdaq/tap/rws && rws`, `cargo binstall rust-web-server`, or `docker run -p 7878:7878 bohdaq/rws`
 - **a config-driven proxy** — `[[route]]` / `[[upstream]]` in `rws.config.toml`, no code
 - **automatic HTTPS** — an `[acme]` section with `domains = [...]`
 - **a library** — `cargo add rust-web-server`
@@ -41,9 +41,11 @@ Linux and macOS. Checks the release checksum, installs to `/usr/local/bin` or `~
 :::
 :::tab[Homebrew]
 ```bash
+brew tap bohdaq/tap
+brew trust bohdaq/tap
 brew install bohdaq/tap/rws
 ```
-macOS and Linux, x86_64 and arm64.
+macOS and Linux, x86_64 and arm64. Homebrew 6 and older: `brew install bohdaq/tap/rws` alone; [from the old tap](/getting-started/installation/#homebrew).
 :::
 :::tab[Cargo]
 ```bash
@@ -795,12 +797,38 @@ Every release ships prebuilt binaries, so no Rust toolchain is needed:
 | Method | Command | Platforms |
 |---|---|---|
 | Install script | `curl -fsSL https://rws8.tech/install.sh \| sh` (`sh -s -- --version 18.8.3 --dir ~/bin` to pin a release or a directory) — downloads the release archive, checks its `.sha256` and installs to `/usr/local/bin`, else `~/.local/bin` (since 18.8.4) | Linux (x86_64, arm64), macOS (Apple Silicon, Intel) |
-| Homebrew | `brew install bohdaq/tap/rws` | macOS (Apple Silicon, Intel), Linux (x86_64, arm64) |
+| Homebrew | `brew tap bohdaq/tap`, `brew trust bohdaq/tap`, `brew install bohdaq/tap/rws` — [Homebrew](#homebrew) | macOS (Apple Silicon, Intel), Linux (x86_64, arm64) |
 | cargo-binstall | `cargo binstall rust-web-server` | everything below, without compiling |
 | apt / dnf | `sudo apt install rws`, `sudo dnf install rws` after adding the repository — [systemd: install from a package](/deployment/systemd/#install-from-a-package); installs and starts the `rws` service (since 18.2.0) | Debian, Ubuntu, Fedora, RHEL and derivatives (x86_64, arm64) |
 | Docker | `docker run -p 7878:7878 -v "$PWD:/srv" bohdaq/rws` (also `ghcr.io/bohdaq/rws`) | linux/amd64, linux/arm64 |
 | Download | [GitHub Releases](https://github.com/bohdaq/rust-web-server/releases/latest) | `x86_64`/`aarch64-unknown-linux-musl`, `x86_64`/`aarch64-apple-darwin`, `x86_64-pc-windows-msvc` |
 | From source | `cargo install rust-web-server` | anywhere Rust 1.99+ runs |
+
+### Homebrew
+
+Homebrew 7 installs from a third-party tap only after you add the tap and
+trust it, so the install is three commands:
+
+<!-- homebrew-install: run in this order by ci/e2e/homebrew.sh -->
+```bash
+brew tap bohdaq/tap
+brew trust bohdaq/tap
+brew install bohdaq/tap/rws
+```
+
+Homebrew 6 and older has no `brew trust`: there `brew install bohdaq/tap/rws` alone taps and installs.
+`brew upgrade rws` updates it after a release.
+
+**Installed from the old `bohdaq/rust-web-server` tap?** That tap stopped
+getting releases; Homebrew 7 refuses to load it ("untrusted tap") and won't
+install the same formula name from two taps. Remove it first, then run the
+three commands above:
+
+<!-- homebrew-migrate: run before the install by ci/e2e/homebrew.sh -->
+```bash
+brew uninstall rws
+brew untap bohdaq/rust-web-server
+```
 
 On Windows, `rws.exe` also runs as a Windows service — see [Windows](/deployment/windows/).
 
@@ -23748,8 +23776,10 @@ When Kubernetes sends `SIGTERM`, the server:
 1. Clears `SERVER_READY` — `/readyz` begins returning `503`, Kubernetes stops sending new traffic.
 2. Keeps accepting for `shutdown_delay_secs` (default 5, since 18.27.0): endpoint removal reaches kube-proxy and ingress controllers a moment after the pod is told to stop, and until then they still send it requests. Before 18.27 rws stopped accepting at once and those got a `502`/`503` from the load balancer.
 3. Stops accepting new TCP connections.
-4. Waits for the requests still in flight, at most `shutdown_timeout_secs` (default 25, since 18.35.0; `RWS_CONFIG_SHUTDOWN_TIMEOUT_SECS`) — the thread pool's drain on `http1`. A request counts until its response has been completely sent, on HTTP/1.1, HTTP/2 and HTTP/3: a large download or a streamed response finishes too. Before 18.35 the async servers returned at once and a handler still running was cut off when the process exited; before 18.41 only running handlers were waited for, so a static download still being sent was cut off when the delay ended. Idle keep-alive connections don't hold it up.
+4. Waits for the requests still in flight, at most `shutdown_timeout_secs` (default 25, since 18.35.0; `RWS_CONFIG_SHUTDOWN_TIMEOUT_SECS`). A request counts until its response has been completely sent, on HTTP/1.1, HTTP/2 and HTTP/3: a large download or a streamed response finishes too. Before 18.35 the async servers returned at once and a handler still running was cut off when the process exited; before 18.41 only running handlers were waited for, so a static download still being sent was cut off when the delay ended. Idle keep-alive connections don't hold it up; on `http1` an open one gets `Connection: close` with its next response.
 5. Exits cleanly.
+
+The `http1`-only build (no async runtime) does the same since 18.41.0; before, SIGTERM killed it at once (exit status 143) and only Ctrl+C was graceful. On every build SIGHUP reloads the configuration rather than stopping the server.
 
 Ctrl+C (SIGINT) skips the delay and the wait. Set `terminationGracePeriodSeconds` to at least the delay plus the timeout (`30` with the defaults) to give in-flight requests time to complete before Kubernetes sends `SIGKILL`.
 
