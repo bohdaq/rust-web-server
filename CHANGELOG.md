@@ -179,6 +179,13 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   sent, on HTTP/1.1 (`sendfile` included), HTTP/2 and HTTP/3; requests whose
   body streams to the handler (#31) were not counted at all and now are.
   [Graceful shutdown](https://rws8.tech/docs/deployment/kubernetes/#graceful-shutdown).
+- **Large files over HTTP/2 and HTTP/3**: a static file over 256 KiB (the
+  size above which it is streamed) went out with a second `content-length`
+  from a leftover placeholder body, which contradicted the file's. HTTP/2
+  clients refuse that (curl: "Invalid HTTP header field … content-length"),
+  so such downloads failed before the first byte. A response that streams
+  its body (`stream_file`, `stream_pipe`) now ignores `content_range_list`
+  on HTTP/2 and HTTP/3, as HTTP/1.1 always did.
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3

@@ -224,6 +224,12 @@ async fn send_h3_response(
     mut rws_response: Response,
     is_head: bool,
 ) {
+    // A streamed body (file or pipe) is the whole body and its headers say its
+    // length: content_range_list is ignored, as HTTP/1.1 ignores it (a
+    // leftover entry gave a second, contradicting content-length).
+    if rws_response.stream_file.is_some() || rws_response.stream_pipe.is_some() {
+        rws_response.content_range_list.clear();
+    }
     // stream_file / stream_pipe bodies: produced in chunks, sent below.
     let streamed_body = if is_head {
         None
