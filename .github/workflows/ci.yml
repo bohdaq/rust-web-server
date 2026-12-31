@@ -597,6 +597,8 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci
       - run: npm audit --audit-level=moderate
+      # logo/ and the built-in favicon are drawn from the site's mark (#62)
+      - run: node scripts/logo.js --check
       - run: npm run build
 
   docs-mcp:

@@ -171,6 +171,13 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **The logo in the repository and the favicon rws serves** (#62) were
+  still the old red "RWS" square; rws8.tech uses the rack mark. `logo/` now
+  has the rack mark for light and dark backgrounds and as an app icon, in
+  SVG and 512/1024 px PNG, with a `README.md` for the palette and clear
+  space, and the built-in `/favicon.svg` is the mark's icon.
+  `site/scripts/logo.js` draws them from the site's mark, and CI checks they
+  match.
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3
