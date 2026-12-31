@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Local HTTPS (tls = "internal") against the rws binary: rws creates its CA,
 # serves a certificate for localhost and extra names, keeps the CA across
-# restarts, `rws trust --print` prints it, and `rws --check` validates the
-# setting. On CI (GITHUB_ACTIONS) also `rws trust` into the system store and
+# restarts, `rws trust --print` prints it, `rws --check` validates the
+# setting, and HTTP/2 and HTTP/1.1 responses advertise HTTP/3 (Alt-Svc, #77). On CI (GITHUB_ACTIONS) also `rws trust` into the system store and
 # curl without --cacert, then `rws untrust`; locally the system store is
 # left alone.
 #
-#   ci/e2e/tls_internal.sh <path-to-rws>
+#   ci/e2e/tls_internal.sh <path-to-rws>   (a default build: the Alt-Svc check needs HTTP/3)
 set -euo pipefail
 
 RWS="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -49,6 +49,16 @@ start first
 ! curl -s -o /dev/null https://localhost:18481/ 2>/dev/null || [ -n "${GITHUB_ACTIONS:-}" ] || fail "the CA is trusted without rws trust?"
 grep -q "local HTTPS: serving a certificate from rws's own CA" rws-first.log || fail "no startup line"
 pass "HTTPS for localhost, 127.0.0.1 and extra names, trusted through the CA"
+
+# Browsers reach HTTP/3 only through Alt-Svc on an HTTP/2 response (#77).
+for _ in $(seq 1 50); do grep -q "Listening for QUIC/HTTP3" rws-first.log && break; sleep 0.1; done
+grep -q "Listening for QUIC/HTTP3" rws-first.log || fail "no QUIC listener (this check needs the default, http3 build)"
+alt_h2=$(curl -sI --http2 --cacert pki/ca.pem https://localhost:18481/ | tr -d '\r')
+echo "$alt_h2" | grep -q '^HTTP/2 200' || fail "not HTTP/2: $alt_h2"
+echo "$alt_h2" | grep -qi '^alt-svc: h3=":18481"' || fail "no Alt-Svc h3 on HTTP/2: $alt_h2"
+curl -sI --http1.1 --cacert pki/ca.pem https://localhost:18481/ | tr -d '\r' | grep -qi '^alt-svc: h3=":18481"' \
+  || fail "no Alt-Svc h3 on HTTP/1.1"
+pass "Alt-Svc h3 on HTTP/2 and HTTP/1.1 responses"
 
 fingerprint=$(openssl x509 -in pki/ca.pem -noout -fingerprint -sha256)
 kill "${PIDS[-1]}"; wait "${PIDS[-1]}" 2>/dev/null || true
