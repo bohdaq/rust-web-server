@@ -1129,3 +1129,80 @@ fn ordinary_files_and_missing_paths_keep_their_behavior() {
     assert!(html.starts_with("<!DOCTYPE html>"), "still a directory listing");
     assert!(html.contains("entry.txt"));
 }
+
+#[test]
+fn options_on_a_directory_index_stays_204_without_a_body() {
+    let (_dir, dir_url, _file_url) = served_index_dir("options_index_dir", b"<h1>options</h1>");
+    let dir_no_slash = dir_url.trim_end_matches('/').to_string();
+
+    // The directory-index fast path in process_general is GET/HEAD only:
+    // OPTIONS goes through the general path and keeps its 204 (#82 review of #86).
+    for url in [dir_url.as_str(), dir_no_slash.as_str()] {
+        let response = default_app(METHOD.options, url, vec![]);
+        assert_eq!(204, response.status_code, "OPTIONS {url}");
+        let raw = Response::generate_response(response, static_request(METHOD.options, url, vec![]));
+        let head = String::from_utf8_lossy(&raw).to_ascii_lowercase();
+        assert!(raw.ends_with(b"\r\n\r\n"), "OPTIONS {url} must end at its head: {head}");
+        assert!(!head.contains("content-length:"), "a 204 has no Content-Length: {head}");
+        assert!(!head.contains("content-type:"), "a 204 has no Content-Type: {head}");
+    }
+    // GET and HEAD still answer from the index file with its validators.
+    for method in [METHOD.get, METHOD.head] {
+        let response = default_app(method, &dir_url, vec![]);
+        assert_eq!(200, response.status_code, "{method} {dir_url}");
+        assert!(response.headers.iter().any(|h| h.name == Header::_ETAG), "{method} {dir_url} keeps its ETag");
+    }
+
+    // `/` is IndexController's route (not the directory resolver), so OPTIONS
+    // there keeps its pre-existing answer: 200 with the home page.
+    let root = default_app(METHOD.options, "/", vec![]);
+    assert_eq!(200, root.status_code, "OPTIONS / keeps its pre-existing IndexController response");
+    assert!(!root.content_range_list.is_empty(), "OPTIONS / still carries the home page");
+
+    // A directory without an index.html keeps its 204 too (and no body).
+    let dir = crate::test_env::TempPath::new_in_cwd("options_no_index_dir");
+    std::fs::create_dir(&*dir).unwrap();
+    std::fs::write(dir.join("entry.txt"), "x").unwrap();
+    let dir_name = dir.file_name().unwrap().to_string_lossy().to_string();
+    for url in [format!("/{dir_name}/"), format!("/{dir_name}")] {
+        let response = default_app(METHOD.options, &url, vec![]);
+        assert_eq!(204, response.status_code, "OPTIONS {url} without an index");
+        let raw = Response::generate_response(response, static_request(METHOD.options, &url, vec![]));
+        assert!(raw.ends_with(b"\r\n\r\n"), "OPTIONS {url} without an index must end at its head");
+    }
+}
+
+#[test]
+fn cors_preflight_to_a_directory_index_stays_204_with_cors_headers() {
+    let config = crate::server_config::ServerConfig {
+        cors_allow_all: false,
+        cors_allow_origins: "https://app.example.com".to_string(),
+        cors_allow_methods: "GET, POST".to_string(),
+        cors_allow_headers: "content-type, x-custom-header".to_string(),
+        cors_allow_credentials: "true".to_string(),
+        cors_max_age: "86400".to_string(),
+        ..crate::server_config::ServerConfig::default()
+    };
+    let headers = vec![
+        Header::new(Header::_ORIGIN, "https://app.example.com".to_string()),
+        Header::new(Header::_ACCESS_CONTROL_REQUEST_METHOD, "POST".to_string()),
+        Header::new(Header::_ACCESS_CONTROL_REQUEST_HEADERS, "content-type".to_string()),
+    ];
+    let (_dir, dir_url, _file_url) = served_index_dir("options_index_cors", b"<h1>cors</h1>");
+    let dir_no_slash = dir_url.trim_end_matches('/').to_string();
+    for url in [dir_url.as_str(), dir_no_slash.as_str()] {
+        let request = static_request(METHOD.options, url, headers.clone());
+        let response = via_app(&request, config.clone());
+        assert_eq!(204, response.status_code, "preflight {url}");
+        assert_eq!(Some("https://app.example.com"), response.header(Header::_ACCESS_CONTROL_ALLOW_ORIGIN).map(|h| h.value.as_ref()));
+        assert_eq!(Some("GET, POST"), response.header(Header::_ACCESS_CONTROL_ALLOW_METHODS).map(|h| h.value.as_ref()));
+        assert_eq!(Some("content-type, x-custom-header"), response.header(Header::_ACCESS_CONTROL_ALLOW_HEADERS).map(|h| h.value.as_ref()));
+        assert_eq!(Some("true"), response.header(Header::_ACCESS_CONTROL_ALLOW_CREDENTIALS).map(|h| h.value.as_ref()));
+        assert_eq!(Some("86400"), response.header(Header::_ACCESS_CONTROL_MAX_AGE).map(|h| h.value.as_ref()));
+        let raw = Response::generate_response(response, request);
+        let head = String::from_utf8_lossy(&raw).to_ascii_lowercase();
+        assert!(raw.ends_with(b"\r\n\r\n"), "preflight {url} must end at its head: {head}");
+        assert!(!head.contains("content-length:"), "preflight {url} has no Content-Length: {head}");
+        assert!(!head.contains("content-type:"), "preflight {url} has no Content-Type: {head}");
+    }
+}
