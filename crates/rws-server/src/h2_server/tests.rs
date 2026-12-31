@@ -539,6 +539,42 @@ async fn early_hints_arrive_before_the_response_inline_and_spawned() {
     assert_eq!((hints.len(), status, body), (0, 200, b"hello /plain".to_vec()));
 }
 
+/// #75 over HTTP/2: a graceful shutdown waits until a streamed file has been
+/// sent, not only for its handler (which returns at once).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drain_waits_until_a_streamed_file_is_sent() {
+    const LEN: usize = 2 * 1024 * 1024;
+    let file = crate::test_env::TempPath::new("h2_drain_waits_for_a_download.bin");
+    std::fs::write(&*file, vec![3u8; LEN]).unwrap();
+    let mut send = client(TestApp(Some(file.to_string_lossy().to_string()))).await;
+    let request = http::Request::get("https://x/file").body(()).unwrap();
+    let (response, _) = send.ready().await.unwrap().send_request(request, true).unwrap();
+    let (_, mut body) = response.await.unwrap().into_parts();
+
+    // The client credits its window back slowly: 64 KiB every 5 ms, about
+    // 160 ms for the file; the server can't send faster than that.
+    let reader = tokio::spawn(async move {
+        let mut received = 0;
+        while let Some(chunk) = body.data().await {
+            let chunk = chunk.unwrap();
+            received += chunk.len();
+            tokio::time::sleep(std::time::Duration::from_millis(5 * chunk.len() as u64 / 65_536 + 1)).await;
+            let _ = body.flow_control().release_capacity(chunk.len());
+        }
+        received
+    });
+
+    let started = std::time::Instant::now();
+    let still_running = crate::server::drain_requests_within(std::time::Duration::from_secs(30)).await;
+    let drained_after = started.elapsed();
+    assert_eq!(LEN, reader.await.unwrap());
+    assert_eq!(0, still_running);
+    assert!(
+        drained_after >= std::time::Duration::from_millis(80),
+        "the drain returned after {drained_after:?}, while the body was still being sent"
+    );
+}
+
 /// A streamed file is the whole body: a placeholder left in
 /// `content_range_list` must not add a second content-length or bytes.
 /// Every static file over the streaming threshold looked like this, and
