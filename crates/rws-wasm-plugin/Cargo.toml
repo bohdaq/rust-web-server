@@ -28,7 +28,7 @@ wasm-plugins = ["dep:wasmtime"]
 
 [dependencies]
 rws-server.workspace = true
-wasmtime = { version = "49.0", default-features = false, features = ["cranelift", "runtime", "std", "anyhow"], optional = true }
+wasmtime = { version = "51.0", default-features = false, features = ["cranelift", "runtime", "std", "anyhow"], optional = true }
 
 [dev-dependencies]
 rws-server = { workspace = true, features = ["test-support"] }
