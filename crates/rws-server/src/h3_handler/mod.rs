@@ -80,6 +80,9 @@ pub async fn handle_connection(
                 tokio::spawn(async move {
                     match resolver.resolve_request().await {
                         Ok((request, stream)) => {
+                            // Counted until the response is sent and the stream
+                            // finished: a graceful shutdown waits for it (#75).
+                            let _in_flight = crate::metrics::InFlight::start();
                             handle_stream(request, stream, connection, peer_addr, app).await;
                         }
                         Err(e) => eprintln!("H3 resolve request error: {}", e),

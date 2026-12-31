@@ -171,6 +171,14 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **Graceful shutdown no longer cuts off downloads** (#75): the drain after
+  `SIGTERM` waited only for handlers that were still running, and a static
+  file's handler returns before its body is sent, so a large download (or
+  any streamed response) was cut off when `shutdown_delay_secs` ended
+  (curl exit 18). A request now counts until its response is completely
+  sent, on HTTP/1.1 (`sendfile` included), HTTP/2 and HTTP/3; requests whose
+  body streams to the handler (#31) were not counted at all and now are.
+  [Graceful shutdown](https://rws8.tech/docs/deployment/kubernetes/#graceful-shutdown).
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3

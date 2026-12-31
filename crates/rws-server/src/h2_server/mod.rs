@@ -151,6 +151,9 @@ struct Stream {
     /// A body streamed to a handler that is already running (#31): DATA
     /// goes here, and the window is credited back only as the handler reads.
     streamed: Option<StreamedBody>,
+    /// Counts the request until the stream is forgotten — response sent or
+    /// reset, or the connection gone: a graceful shutdown waits for it (#75).
+    _in_flight: crate::metrics::InFlight,
 }
 
 /// The connection's side of a streamed request body.
@@ -820,6 +823,7 @@ impl Conn {
                 recv_unacked: 0,
                 outgoing: None,
                 streamed: None,
+                _in_flight: crate::metrics::InFlight::start(),
             },
         );
     }
