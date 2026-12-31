@@ -9,6 +9,12 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Security
 
+- **vite 8.3.8** in the `fullstack` starter's frontend, the admin UI and
+  the docs site (GHSA-p4f5-76q4-ffq7, vite 8.3.0–8.3.6: a dev server
+  exposed to the network let anyone on it run code). Only `vite` dev servers were at risk;
+  the bundled admin UI is byte-for-byte unchanged. Projects generated from
+  the starter before this should update `vite` in their `frontend/`.
+
 - **wasmtime 51.0.1** (RUSTSEC-2026-0633 to -0643 and -0646 to -0648:
   memory corruption, host segfaults and panics a Wasm guest could cause,
   missing Spectre guards on bulk memory operations, fuel that didn't bound
