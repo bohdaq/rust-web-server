@@ -171,6 +171,14 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **Startup banner with automatic HTTPS** (#60): with `[acme]` on port 443
+  it said `Server is up and running at: http://localhost:443` — it is
+  printed when the listener binds, before ACME (or `tls = "internal"`)
+  provides the certificate, so it saw no TLS. It now shows the scheme the
+  listener will speak (a certificate file, `tls = "internal"` or ACME
+  domains mean `https`), the first non-wildcard ACME domain instead of
+  `localhost`, and no port when it is the scheme's default:
+  `https://demo.example.com`.
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3

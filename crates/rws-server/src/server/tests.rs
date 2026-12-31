@@ -956,3 +956,76 @@ fn drain_waits_for_requests_in_flight() {
         drop(stuck);
     });
 }
+
+/// Restores the variables a banner test sets, even when it fails.
+struct EnvRestore(Vec<(&'static str, Option<String>)>);
+
+impl EnvRestore {
+    fn set(vars: &[(&'static str, Option<&str>)]) -> Self {
+        let saved = vars.iter().map(|(name, _)| (*name, std::env::var(name).ok())).collect();
+        for (name, value) in vars {
+            match value {
+                Some(v) => std::env::set_var(name, v),
+                None => std::env::remove_var(name),
+            }
+        }
+        EnvRestore(saved)
+    }
+}
+
+impl Drop for EnvRestore {
+    fn drop(&mut self) {
+        for (name, value) in &self.0 {
+            match value {
+                Some(v) => std::env::set_var(name, v),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+}
+
+#[test]
+fn banner_url_drops_default_ports_and_names_all_interfaces_localhost() {
+    assert_eq!("http://localhost:7878", super::banner_url("http", "0.0.0.0", 7878));
+    assert_eq!("http://127.0.0.1", super::banner_url("http", "127.0.0.1", 80));
+    assert_eq!("http://[::1]:7878", super::banner_url("http", "::1", 7878));
+    assert_eq!("http://localhost:443", super::banner_url("http", "0.0.0.0", 443), "443 is only https's default");
+}
+
+/// #60: with `[acme]` on port 443 the banner said `http://localhost:443` — it
+/// was printed before ACME installed the certificate. It names the scheme
+/// the listener will speak and the first ACME domain.
+#[test]
+fn banner_shows_https_and_the_acme_domain_before_the_certificate_exists() {
+    let _g = crate::test_env::lock();
+    let _env = EnvRestore::set(&[
+        ("RWS_CONFIG_TLS_CERT_FILE", None),
+        ("RWS_CONFIG_TLS", None),
+        ("RWS_CONFIG_ACME_DOMAINS", Some("*.rws8.tech,demo.rws8.tech")),
+    ]);
+    let protocol = if super::tls_expected() { "https" } else { "http" };
+    let summary = super::startup_summary(protocol, "0.0.0.0", 443);
+    if cfg!(feature = "acme") {
+        assert_eq!("https", protocol);
+        assert!(summary.contains("Server is up and running at: https://demo.rws8.tech\n"), "{summary}");
+    } else {
+        // Without the acme feature the domains are ignored: no TLS.
+        assert!(summary.contains("Server is up and running at: http://localhost:443\n"), "{summary}");
+    }
+}
+
+#[test]
+fn banner_shows_https_for_local_https_and_a_certificate_file() {
+    let _g = crate::test_env::lock();
+    let _env = EnvRestore::set(&[
+        ("RWS_CONFIG_TLS_CERT_FILE", None),
+        ("RWS_CONFIG_ACME_DOMAINS", None),
+        ("RWS_CONFIG_TLS", Some("internal")),
+    ]);
+    assert_eq!(cfg!(feature = "http2"), super::tls_expected(), "tls = \"internal\" issues its certificate after the banner");
+    let _env2 = EnvRestore::set(&[("RWS_CONFIG_TLS", None), ("RWS_CONFIG_TLS_CERT_FILE", Some("cert.pem"))]);
+    assert_eq!(cfg!(feature = "http2"), super::tls_expected());
+    let _env3 = EnvRestore::set(&[("RWS_CONFIG_TLS_CERT_FILE", None)]);
+    assert!(!super::tls_expected());
+    assert!(super::startup_summary("https", "0.0.0.0", 8443).contains("Server is up and running at: https://localhost:8443\n"));
+}

@@ -770,13 +770,7 @@ impl Server {
 
         let bind_addr = [ip_readable, SYMBOL.colon.to_string(), port.to_string()].join(SYMBOL.empty_string);
 
-        #[cfg(feature = "http2")]
-        let protocol = {
-            let cert = std::env::var(crate::entry_point::Config::RWS_CONFIG_TLS_CERT_FILE).unwrap_or_default();
-            if cert.is_empty() { "http" } else { "https" }
-        };
-        #[cfg(not(feature = "http2"))]
-        let protocol = "http";
+        let protocol = if tls_expected() { "https" } else { "http" };
 
         crate::entry_point::note(&format!("Setting up {}://{}...", protocol, bind_addr));
 
@@ -1813,6 +1807,65 @@ pub fn bind_error_message(bind_addr: &str, e: &std::io::Error) -> String {
     }
 }
 
+/// Whether the server will serve TLS on its listener, known before the
+/// certificate exists (#60): `setup` binds and prints the banner before
+/// `tls = "internal"` issues its certificate and before ACME provisions one,
+/// so a configured certificate file alone isn't enough to tell.
+fn tls_expected() -> bool {
+    if !cfg!(feature = "http2") {
+        return false;
+    }
+    let configured = |name: &str| std::env::var(name).is_ok_and(|v| !v.trim().is_empty());
+    configured(crate::entry_point::Config::RWS_CONFIG_TLS_CERT_FILE)
+        || tls_internal_expected()
+        || (cfg!(feature = "acme") && configured(crate::entry_point::Config::RWS_CONFIG_ACME_DOMAINS))
+}
+
+#[cfg(feature = "http2")]
+fn tls_internal_expected() -> bool {
+    crate::tls::internal::enabled()
+}
+
+#[cfg(not(feature = "http2"))]
+fn tls_internal_expected() -> bool {
+    false
+}
+
+/// The first ACME domain that is a host name (not a `*.` wildcard), for the
+/// banner's URL; empty without ACME (or in a build without it).
+fn acme_banner_domain() -> String {
+    if !cfg!(feature = "acme") {
+        return String::new();
+    }
+    std::env::var(crate::entry_point::Config::RWS_CONFIG_ACME_DOMAINS)
+        .unwrap_or_default()
+        .split(',')
+        .map(|d| d.trim().trim_matches(|c| c == '"' || c == '\'' || c == '[' || c == ']').trim())
+        .find(|d| !d.is_empty() && !d.starts_with('*'))
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The URL the banner prints (#60): the scheme the listener speaks, the
+/// first ACME domain when there is one (else `localhost` for all
+/// interfaces, else the address), and the port unless it is the scheme's
+/// default — so it works when clicked or copied.
+fn banner_url(protocol: &str, ip: &str, port: i32) -> String {
+    let all = ip == "0.0.0.0" || ip == "::";
+    let domain = if protocol == "https" { acme_banner_domain() } else { String::new() };
+    let host = if !domain.is_empty() {
+        domain
+    } else if all {
+        "localhost".to_string()
+    } else if ip.contains(':') {
+        format!("[{ip}]")
+    } else {
+        ip.to_string()
+    };
+    let default_port = (protocol == "https" && port == 443) || (protocol == "http" && port == 80);
+    if default_port { format!("{protocol}://{host}") } else { format!("{protocol}://{host}:{port}") }
+}
+
 /// The few lines a start prints without `--verbose`: version, where the
 /// configuration came from, what is served and where.
 pub fn startup_summary(protocol: &str, ip: &str, port: i32) -> String {
@@ -1826,9 +1879,8 @@ pub fn startup_summary(protocol: &str, ip: &str, port: i32) -> String {
     let dir = crate::app::controller::static_resource::working_directory().to_string();
     let serving = if proxy { "reverse proxy (routes from the config)".to_string() } else { format!("files from {dir}") };
     let all = ip == "0.0.0.0" || ip == "::";
-    let host = if all { "localhost".to_string() } else if ip.contains(':') { format!("[{ip}]") } else { ip.to_string() };
     let mut out = format!("rws {} · {config}\nServing {serving}\n", env!("CARGO_PKG_VERSION"));
-    out.push_str(&format!("Server is up and running at: {protocol}://{host}:{port}\n"));
+    out.push_str(&format!("Server is up and running at: {}\n", banner_url(protocol, ip, port)));
     if all {
         out.push_str(&format!("  Listening on all interfaces ({ip}:{port}): other machines on the network can reach it.\n"));
         if !proxy && crate::server_config::ServerConfig::current().directory_listing {

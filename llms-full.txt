@@ -8878,6 +8878,12 @@ over IPv6, so the challenge and redirect listeners accept both IPv4 and IPv6.
 
 ## How it works
 
+The startup banner already shows the site's address, e.g.
+`Server is up and running at: https://demo.example.com` for
+`domains = ["demo.example.com"]` on port 443: the first domain that isn't a
+`*.` wildcard, `https`, and no port when it is 443 (since 18.41.0; before, it
+printed `http://localhost:443`, because it came before the certificate).
+
 1. **Startup.** If no certificate exists, or it is due for renewal (see 4),
    `rws` runs the ACME flow before opening the HTTPS
    port: account (key saved to `.rws/acme/account.key`), order, HTTP-01 challenge,
