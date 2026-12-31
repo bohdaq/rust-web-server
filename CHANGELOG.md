@@ -14,6 +14,9 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   exposed to the network let anyone on it run code). Only `vite` dev servers were at risk;
   the bundled admin UI is byte-for-byte unchanged. Projects generated from
   the starter before this should update `vite` in their `frontend/`.
+  The docs site also forces `parse5` 8.1.1 (GHSA-wp8c-jm64-5g84, a denial
+  of service in `parse5` 7.0.0–8.1.0) under `@lit-labs/ssr`, which still
+  asks for 7.x; its pre-rendered pages are unchanged.
 
 - **wasmtime 51.0.1** (RUSTSEC-2026-0633 to -0643 and -0646 to -0648:
   memory corruption, host segfaults and panics a Wasm guest could cause,
