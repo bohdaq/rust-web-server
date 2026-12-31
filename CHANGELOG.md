@@ -175,6 +175,17 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3
   (that takes `Server::run_quic` beside it).
+- **Homebrew install on Homebrew 7** (#71): `brew install bohdaq/tap/rws`
+  alone fails there ("This command requires the tap", then "untrusted
+  tap"). Every install instruction now adds and trusts the tap first
+  (`brew tap bohdaq/tap`, `brew trust bohdaq/tap`,
+  `brew install bohdaq/tap/rws`), and
+  [Installation](https://rws8.tech/docs/getting-started/installation/#homebrew)
+  says how to move from the old `bohdaq/rust-web-server` tap, which no
+  longer gets releases. `ci/check_docs.py` rejects an install line that
+  doesn't trust the tap, and the `Homebrew` workflow runs the page's
+  commands with Homebrew's latest release weekly, on macOS and Linux, for a
+  new install and for an upgrade from the old tap.
 
 ## 18.40.0 — 2026-12-02
 

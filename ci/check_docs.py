@@ -7,8 +7,11 @@
    existing file.
 3. Every `RWS_CONFIG_*` setting the binary accepts is documented on
    configuration/env-vars.md.
+4. Every Homebrew install shown to users adds and trusts the tap first
+   (Homebrew 7 refuses `brew install bohdaq/tap/rws` on its own, #71).
 
     python3 ci/check_docs.py
+    python3 ci/check_docs.py --self-test   # the Homebrew check's own cases
 """
 import os
 import re
@@ -116,10 +119,59 @@ def check_systemd_unit():
         errors.append("deployment/systemd.md: the ini block must equal packaging/linux/rws.service")
 
 
+# Where install commands are shown to users; spec/ and the changelog record history.
+HOMEBREW_SOURCES = ("README.md", "INSTALL.md", "docs", "site/src", "ci/gen_llms.py", ".github/workflows/release.yml", "starters")
+
+
+def homebrew_files():
+    for entry in HOMEBREW_SOURCES:
+        path = os.path.join(ROOT, entry)
+        if os.path.isfile(path):
+            yield path
+        for d, dirs, files in os.walk(path) if os.path.isdir(path) else ():
+            dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+            for name in files:
+                if name.endswith((".md", ".mdx", ".js", ".html", ".py", ".yml", ".sh")):
+                    yield os.path.join(d, name)
+
+
+def homebrew_install_problems(text):
+    """Lines of `text` that install from bohdaq/tap without `brew trust bohdaq/tap`
+    on that line or one of the three before it. A line that says it is for
+    Homebrew 6 and older, which has no `brew trust`, may show the one-liner."""
+    lines = text.splitlines()
+    problems = []
+    for i, line in enumerate(lines):
+        if "brew install bohdaq/tap/rws" not in line or "Homebrew 6" in line:
+            continue
+        if not any("brew trust bohdaq/tap" in l for l in lines[max(0, i - 3):i + 1]):
+            problems.append(i + 1)
+    return problems
+
+
+def check_homebrew_install():
+    for path in homebrew_files():
+        for n in homebrew_install_problems(open(path, encoding="utf-8").read()):
+            errors.append(
+                f"{os.path.relpath(path, ROOT)}:{n}: Homebrew 7 needs `brew tap bohdaq/tap` and "
+                "`brew trust bohdaq/tap` before `brew install bohdaq/tap/rws` (#71)"
+            )
+
+
+if sys.argv[1:] == ["--self-test"]:
+    assert homebrew_install_problems("brew install bohdaq/tap/rws") == [1]
+    assert homebrew_install_problems("brew tap bohdaq/tap\nbrew trust bohdaq/tap\nbrew install bohdaq/tap/rws") == []
+    assert homebrew_install_problems("brew tap bohdaq/tap && brew trust bohdaq/tap && brew install bohdaq/tap/rws") == []
+    assert homebrew_install_problems("Homebrew 6 and older: `brew install bohdaq/tap/rws` alone") == []
+    assert homebrew_install_problems("brew trust bohdaq/tap\n\n\n\n\nbrew install bohdaq/tap/rws") == [6]
+    print("self-test ok")
+    sys.exit(0)
+
 check_site_links()
 check_repo_links()
 check_settings_documented()
 check_systemd_unit()
+check_homebrew_install()
 for e in errors:
     print(e)
 sys.exit(1 if errors else 0)

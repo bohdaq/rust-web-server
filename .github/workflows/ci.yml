@@ -633,8 +633,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Links between pages, links to repo files, every RWS_CONFIG_* on env-vars.md
-      - run: python3 ci/check_docs.py
+      # Links between pages, links to repo files, every RWS_CONFIG_* on env-vars.md,
+      # Homebrew installs that add and trust the tap (#71)
+      - run: python3 ci/check_docs.py --self-test && python3 ci/check_docs.py
       # llms.txt / llms-full.txt are generated from docs/ — fails when not regenerated
       - run: python3 ci/gen_llms.py --check
       # The Cursor rule and Copilot instructions are generated from the agent skill
