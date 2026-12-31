@@ -44,7 +44,7 @@ Net-new RFC-conformance bugs from the 2026-10-26 review, each reproduced against
 All of 18.0's breaking changes land together, on `main` before 18.0.0 is tagged, so users migrate once and every later 18.x release stays additive. The changes already on `main` (Header `Cow` fields, default response headers, `rsa_key`) are listed under 18.0.0 below; this milestone adds the one still to build.
 
 - **#31** ✅ *decided 2026-10-26: `Request.body` becomes a `Body` type with `body_bytes()`; requests stay buffered unless the app opts in per request · main: 160de19c (Body), 7f101e92 (HTTP/1.1 streaming, 512 MiB constant memory), f61ecbb6 (HTTP/2, flow-control backpressure), step 4 (`Storage::put_stream`: S3 multipart in 8 MiB parts, local temp+rename; 2 GiB HTTP→S3 e2e < 96 MiB growth). Not done: HTTP/3 and the http1-only build read the body first; Azure `put_stream` buffers; no streaming multipart-form parser* **Streaming request bodies** — an upload API and multipart straight to storage (`Request.body` is a `Vec<u8>` today).
-- **#30** *decided 2026-10-26: not in 18.0 — done whole in 18.x as one server-hosted WebSocket session type (HTTP/1.1 Upgrade, HTTP/2 extended CONNECT, HTTP/3), pulling #24's router-level upgrade forward, with deflate on top (its per-connection context needs that type)* **WebSocket permessage-deflate, then WebSocket over HTTP/2 and HTTP/3** (RFC 8441 / RFC 9220 extended CONNECT) — not breaking itself, but it builds on the streaming body type, so it follows #31 (it can ship in an 18.x release if 18.0 needs to go out first).
+- **#30** *scheduled for 18.44.0 (below). Decided 2026-10-26: not in 18.0 — done whole in 18.x as one server-hosted WebSocket session type (HTTP/1.1 Upgrade, HTTP/2 extended CONNECT, HTTP/3), pulling #24's router-level upgrade forward, with deflate on top (its per-connection context needs that type)* **WebSocket permessage-deflate, then WebSocket over HTTP/2 and HTTP/3** (RFC 8441 / RFC 9220 extended CONNECT) — not breaking itself, but it builds on the streaming body type, so it follows #31 (it can ship in an 18.x release if 18.0 needs to go out first).
 - **#59** ✅ *main: 6054bc38* **CORS allow-all off by default** — `cors_allow_all` currently defaults on, reflecting any origin with `Access-Control-Allow-Credentials: true`. Default it off (opt-in), so a server doesn't permit cross-origin credentialed reads unless configured. A behavior change existing deployments would feel, so it rides 18.0 rather than a patch.
 
 **Breaking:** `Request.body` becomes a streaming body type, with a buffered helper (`body_bytes()`) for handlers that want the whole body. `cors_allow_all` now defaults off (#59).
@@ -351,6 +351,36 @@ Plan and gap review for developers and enterprises: [ADOPTION.md](ADOPTION.md) (
 - **#107** ✅ *Unreleased: `deployment/observability-recipes.md` — an OpenTelemetry Collector config per vendor; `ci/e2e/observability_recipes.py` validates each with otelcol-contrib 0.162.0 and runs it with rws, checking that metrics, traces and logs reach the vendor's API paths with its auth header.* **Observability recipes** — Datadog, Splunk, Elastic, New Relic.
 
 **Done when:** `ci/e2e/otlp.sh` receives logs; a release build reproduces bit for bit; the compatibility e2e passes from the previous release to this one. Non-code items (second maintainer, independent audit, commercial support) are listed in [ADOPTION.md](ADOPTION.md#outside-the-code).
+
+## 18.43.0 — Polish
+
+Bugs found by using rws for real (recording videos, a public demo) and the
+advisories open at the end of 2026, fixed together so main stays green and
+the release ships with no known install or protocol breakage.
+
+- ✅ **Main green** — RustSec advisories (serde_json 1.0.158, wasmtime 51.0.2, #85) and the vite/parse5 advisories (#84); the superseded Dependabot bumps (#81, #83) closed.
+- ✅ **http1 graceful shutdown on SIGTERM** (#79) — the `http1`-only build was killed at once by SIGTERM.
+- ✅ **#63** Directory index served with the file's validators, so `/` and `dir/` revalidate to `304` and take ranges (#82 by Zixu-Toby-He, landed through #86 with its test's race fixed).
+- ✅ **#71** Homebrew 7: install docs add and trust the tap; `ci/check_docs.py` rejects a one-line install and the `Homebrew` workflow runs the documented commands weekly on macOS and Linux (#87).
+- ✅ **#77** `Alt-Svc: h3` on HTTP/2 responses, only while the QUIC listener is up (#88).
+- ✅ **Large files over HTTP/2 and HTTP/3** — files over 256 KiB failed with a second `content-length` (found while testing #75; #89).
+- ✅ **#75** Graceful shutdown waits until responses are sent, not only handlers; `ci/e2e/shutdown_drain.sh` (#90).
+- ✅ **#64** `--spa-fallback` and `--directory-listing` flags; `--help` and errors point to settings without a flag; `cli-args.md` checked against the parser (#91).
+- ✅ **#62** Rack mark in `logo/` and as the built-in favicon, generated from the site's mark (#92).
+- ✅ **#60** Startup banner shows `https` and the ACME domain before the certificate exists (#93).
+- ✅ **#70, #78** Client disconnects (TLS handshake hang-ups, HTTP/3 `NO_ERROR` closes) no longer logged as errors (#94).
+
+**Done when:** each item merged with green CI and its issue closed; main's CI green (cargo audit, cargo deny, the site's npm audit). *Done 2026-12-31: all merged (Unreleased), issues #60, #62, #63, #64, #70, #71, #75, #77, #78 closed.*
+
+## 18.44.0 — WebSocket everywhere
+
+- **#30** **WebSocket permessage-deflate, then WebSocket over HTTP/2 and HTTP/3** (RFC 7692; RFC 8441 / RFC 9220 extended CONNECT). Today a WebSocket route works over HTTP/1.1 Upgrade only: a browser that reached the site over HTTP/2 opens a second, HTTP/1.1 connection for it, and messages go uncompressed. Plan, as decided 2026-10-26: one server-hosted WebSocket session type that HTTP/1.1 Upgrade, HTTP/2 extended CONNECT and HTTP/3 extended CONNECT all hand to the same handler (`WebSocket::upgrade`, `Router::websocket`, `AppWithState::websocket` unchanged for apps), then deflate on top of it (its per-connection compression context lives in that type).
+  1. **Session type:** frames read and written over a byte stream that is a TCP/TLS connection on HTTP/1.1 and a stream's DATA on HTTP/2 and HTTP/3; `websocket::connection` moves onto it; the HTTP/1.1 path keeps its behaviour (the `realtime` and `ws-upgrade` e2e as the guard).
+  2. **permessage-deflate** (RFC 7692): negotiate `Sec-WebSocket-Extensions` (`server_no_context_takeover`, `client_no_context_takeover`, `*_max_window_bits`), compress and decompress per message, cap the inflated size (a decompression bomb is a `1009` close) — a fuzz target and a `stack_depth_tests` case for the extension parser.
+  3. **HTTP/2** (RFC 8441): advertise `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`, accept `:method CONNECT` + `:protocol websocket` on a stream, answer `200`, carry frames in DATA under the stream's flow control; the reverse proxy forwards such a stream to an HTTP/1.1 upstream as an Upgrade.
+  4. **HTTP/3** (RFC 9220): the same over `h3`, once the `h3` crate exposes extended CONNECT (otherwise this step waits, and the release ships 1–3).
+
+**Done when:** the Autobahn testsuite (fuzzingclient) passes against an rws echo route with and without permessage-deflate (no failed cases; non-strict "informational" ones listed); Chromium in Playwright opens a WebSocket on a site it reached over HTTP/2 without a second connection (checked with the server's connection count) and exchanges compressed messages; h2spec stays 146/146; an HTTP/2 extended-CONNECT WebSocket through the reverse proxy reaches an HTTP/1.1 backend; HTTP/3 covered by an in-process test with an `h3` client if step 4 ships; `features/websocket.md` shows the three transports and the deflate settings.
 
 ## 19.0.0 — Breaking changes
 
