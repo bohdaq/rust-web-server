@@ -2149,13 +2149,13 @@ order.
 | `RWS_CONFIG_TLS_CLIENT_CRL_STRICT` | `false` | boolean | Refuse a CRL past its `nextUpdate` and certificates no CRL covers. |
 | `RWS_CONFIG_COMPRESSION_DICTIONARIES` | (empty) | string | Comma-separated URL patterns (`/js/app.*.js`) of static files offered as compression dictionaries; later versions go out as `dcz` / `dcb` deltas (since 18.12.0). See [Dictionary compression](/features/compression/#dictionary-compression). |
 | `RWS_CONFIG_EARLY_HINTS_HTTP1` | `false` | boolean | Also send `103 Early Hints` to HTTP/1.1 clients (since 18.12.0). HTTP/2 and HTTP/3 always get them; see [Early Hints](/features/early-hints/). |
-| `RWS_CONFIG_DIRECTORY_LISTING` | `true` | boolean | List a directory that has no `index.html` (since 18.8.4). `false` answers `404 Not Found` instead; directories with an `index.html` and files are unaffected. |
+| `RWS_CONFIG_DIRECTORY_LISTING` | `true` | boolean | List a directory that has no `index.html` (since 18.8.4). `false` answers `404 Not Found` instead; directories with an `index.html` and files are unaffected. Flag: `--directory-listing` (18.41.0). |
 | `RWS_CONFIG_CLIENT_HINTS` | `false` | boolean | Send `Accept-CH`, `Critical-CH` and the client hints in `Vary` on every response (always on before 18.0.0). Off by default: they add ~700 bytes to every response, and `Critical-CH` makes Chromium retry a request that arrived without the hints. |
 | `RWS_CONFIG_MAX_BODY_SIZE_IN_BYTES` | `0` | integer | Maximum accepted request body size in bytes. `0` means unlimited. When set, a request whose `Content-Length` exceeds this is rejected with `413 Payload Too Large` before any body bytes are read, and the connection is closed. Applies to HTTP/1.1, HTTP/2, and HTTP/3. |
 | `RWS_CONFIG_CSP` | unset | string | `Content-Security-Policy` header value, sent on every response. Unset: `default-src 'self'` with `RWS_CONFIG_SECURITY_HEADERS=true`, otherwise no header (18.0.0; was always `default-src 'self'`). An empty value suppresses the header. |
 | `RWS_CONFIG_SECURITY_HEADERS` | `false` | boolean | Send `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(), microphone=(), camera=()` and the default CSP on every response (always sent before 18.0.0). `X-Content-Type-Options: nosniff` is always sent. |
 | `RWS_CONFIG_NANOS_HEADERS` | `false` | boolean | Send `Date-Unix-Epoch-Nanos` on every response and `Last-Modified-Unix-Epoch-Nanos` on static files (always sent before 18.0.0). |
-| `RWS_CONFIG_SPA_FALLBACK` | `` (empty) | path | File (e.g. `index.html`) served for a `GET`/`HEAD` that matches no file or directory, instead of `404` — for client-side routers. Paths whose last segment contains a `.` still get `404`. Empty disables it. |
+| `RWS_CONFIG_SPA_FALLBACK` | `` (empty) | path | File (e.g. `index.html`) served for a `GET`/`HEAD` that matches no file or directory, instead of `404` — for client-side routers. Paths whose last segment contains a `.` still get `404`. Empty disables it. Flag: `--spa-fallback` (18.41.0). |
 | `RWS_CONFIG_SPA_FALLBACK_EXCLUDE_PREFIXES` | `` (empty) | string | Comma-separated path prefixes (e.g. `/api,/healthz`) that never get the SPA fallback. |
 | `RWS_CONFIG_SPA_FALLBACK_ROUTES` | `` (empty) | string | SPA fallbacks per path prefix, comma-separated `prefix=file` pairs (e.g. `/cloud=cloud/index.html,/admin=admin/index.html`). The longest matching prefix wins; other paths use `RWS_CONFIG_SPA_FALLBACK`. See [Static files](/features/static-files/#several-apps-on-one-server). |
 | `RWS_CONFIG_FILE` | `rws.config.toml` | path | Config file to load (settings and proxy routes) instead of `./rws.config.toml`. |
@@ -3376,6 +3376,10 @@ rws --tls-cert-file=cert.pem --tls-key-file=key.pem
 | Flag | Short | Type | Default | Maps to |
 |------|-------|------|---------|---------|
 | `--http-redirect-port=<n>` | — | integer | `` (empty) | `RWS_CONFIG_HTTP_REDIRECT_PORT` |
+| `--tls=internal` | — | string | `` (empty) | `RWS_CONFIG_TLS` |
+
+`--tls=internal` serves HTTPS with a certificate from rws's own local CA for
+development — see [Local HTTPS](/features/https-tls/).
 
 :::note[mTLS]
 `RWS_CONFIG_TLS_CLIENT_CA_FILE` has no CLI flag. Set it via the environment
@@ -3397,9 +3401,47 @@ Long form only (`acme` feature). See [Automatic HTTPS](/features/acme/).
 | `--acme-cert-path=<path>` | path | `` (empty) | `RWS_CONFIG_ACME_CERT_PATH` |
 | `--acme-key-path=<path>` | path | `` (empty) | `RWS_CONFIG_ACME_KEY_PATH` |
 | `--acme-profile=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_PROFILE` |
+| `--acme-challenge=<type>` | string | `http-01` | `RWS_CONFIG_ACME_CHALLENGE` |
+| `--acme-dns-provider=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_PROVIDER` |
+| `--acme-dns-server=<host[:port]>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_SERVER` |
+| `--acme-dns-zone=<zone>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_ZONE` |
+| `--acme-dns-tsig-key=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_TSIG_KEY` |
+| `--acme-dns-tsig-algorithm=<alg>` | string | `hmac-sha256` | `RWS_CONFIG_ACME_DNS_TSIG_ALGORITHM` |
+| `--acme-dns-exec=<program>` | path | `` (empty) | `RWS_CONFIG_ACME_DNS_EXEC` |
+| `--acme-dns-propagation-secs=<n>` | integer | `120` | `RWS_CONFIG_ACME_DNS_PROPAGATION_SECS` |
+| `--acme-dns-api-url=<url>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_API_URL` |
+| `--acme-dns-zone-id=<id>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_ZONE_ID` |
+| `--acme-redis=<host:port>` | string | `` (empty) | `RWS_CONFIG_ACME_REDIS` |
+| `--acme-redis-prefix=<prefix>` | string | `rws:acme` | `RWS_CONFIG_ACME_REDIS_PREFIX` |
+| `--acme-on-demand=<bool>` | bool | `false` | `RWS_CONFIG_ACME_ON_DEMAND` |
+| `--acme-on-demand-ask=<url>` | string | `` (empty) | `RWS_CONFIG_ACME_ON_DEMAND_ASK` |
 
-Settings not listed on this page have no flag; set them through the
-environment or `rws.config.toml`.
+Secrets (`RWS_CONFIG_ACME_DNS_TSIG_SECRET`, `RWS_CONFIG_ACME_DNS_API_TOKEN`)
+have no flag, so they don't end up in the process list.
+
+## Static files
+
+| Flag | Type | Default | Maps to |
+|------|------|---------|---------|
+| `--spa-fallback=<file>` | path | `` (empty) | `RWS_CONFIG_SPA_FALLBACK` |
+| `--directory-listing=<bool>` | bool | `true` | `RWS_CONFIG_DIRECTORY_LISTING` |
+
+`--spa-fallback=index.html` serves `index.html` for paths that match no file,
+so a single-page app's deep links load (since 18.41.0). `--directory-listing=false`
+answers `404` for a directory without an `index.html` instead of listing it.
+The rest of the SPA settings (`spa_fallback_routes`,
+`spa_fallback_exclude_prefixes`) have no flag — see
+[Static files](/features/static-files/).
+
+```bash
+cd dist && rws --spa-fallback=index.html --directory-listing=false
+```
+
+## Settings without a flag
+
+Most settings have no flag: set them in `rws.config.toml` or as `RWS_CONFIG_*`
+environment variables — [Environment variables](/configuration/env-vars/) lists
+every one. `rws --help` and an unknown-argument error say so too.
 
 ## CORS
 
@@ -3429,7 +3471,7 @@ rws \
 ```
 
 :::caution[allow-all takes precedence]
-When `--cors-allow-all=true` (the default), the specific `--cors-allow-origins`,
+When `--cors-allow-all=true`, the specific `--cors-allow-origins`,
 `--cors-allow-methods`, and `--cors-allow-headers` flags are ignored. Set
 `--cors-allow-all=false` to activate fine-grained CORS control.
 :::
@@ -3487,63 +3529,9 @@ rws --port=9090
 
 ## Full flag reference
 
-```
-rws [OPTIONS]
-
-OPTIONS:
-  -i, --ip=<addr>
-        IP address to bind (default: 0.0.0.0)
-
-  -p, --port=<n>
-        TCP port to listen on (default: 7878)
-
-  -t, --thread-count=<n>
-        Worker thread pool size (http1 build only; default: 200)
-
-  -r, --request-allocation-size-in-bytes=<n>
-        Read buffer size per request in bytes (default: 10000)
-
-  -s, --tls-cert-file=<path>
-        Path to PEM certificate chain; enables TLS when set
-
-  -k, --tls-key-file=<path>
-        Path to PEM private key; enables TLS when set
-
-  -a, --cors-allow-all=<bool>
-        Allow all CORS origins (default: true)
-
-  -o, --cors-allow-origins=<list>
-        Comma-separated allowed origins
-
-  -m, --cors-allow-methods=<list>
-        Comma-separated allowed HTTP methods
-
-  -h, --cors-allow-headers=<list>
-        Comma-separated allowed request headers (lowercase)
-
-  -c, --cors-allow-credentials=<bool>
-        Allow credentials in CORS requests
-
-  -e, --cors-expose-headers=<list>
-        Comma-separated response headers exposed to the browser (lowercase)
-
-  -g, --cors-max-age=<seconds>
-        Preflight cache duration in seconds (default: 86400)
-
-      --http-redirect-port=<n>
-        Plain-HTTP port that 301-redirects to HTTPS (and answers ACME HTTP-01)
-
-      --acme-domains, --acme-email, --acme-staging, --acme-directory,
-      --acme-ca-file, --acme-challenge-port, --acme-cert-path, --acme-key-path,
-      --acme-profile
-        ACME settings (see above)
-
-  -V, --version          Print the version and exit
-      --help             Print usage and exit
-      --check[=<file>]   Validate the configuration and exit (--format=json for JSON)
-      --windows-service=<dir>
-                         (Windows) Run as a service serving <dir>
-```
+`rws --help` prints every flag with its environment variable and a one-line
+description, grouped as above. The tables on this page list the same flags;
+a test (`cli_args_page_lists_every_flag`) fails when the two differ.
 
 ---
 
@@ -7966,7 +7954,7 @@ curl http://localhost:7878/index.html # same file, explicit path
 
 ## Directory listing
 
-**On by default.** A requested directory that has no `index.html` renders a directory listing page (`200 OK`) instead of falling through to `404 Not Found`. A directory that *does* have an `index.html` is served exactly as before — this only changes what happens for the previously-404 case.
+**On by default** (`--directory-listing=false`, `directory_listing = false` or `RWS_CONFIG_DIRECTORY_LISTING=false` turns it off). A requested directory that has no `index.html` renders a directory listing page (`200 OK`) instead of falling through to `404 Not Found`. A directory that *does* have an `index.html` is served exactly as before — this only changes what happens for the previously-404 case.
 
 ```bash
 mkdir -p www/reports && touch www/reports/q1.pdf www/reports/q2.pdf
@@ -8038,7 +8026,8 @@ For local development, before you have a built app to serve this way, see [Front
 
 ```bash
 # Build your React/Vue/etc. app, then serve its output directly:
-cd dist && RWS_CONFIG_SPA_FALLBACK=index.html rws
+cd dist && rws --spa-fallback=index.html
+# the same: RWS_CONFIG_SPA_FALLBACK=index.html rws, or spa_fallback = "index.html" in rws.config.toml
 ```
 
 ```bash

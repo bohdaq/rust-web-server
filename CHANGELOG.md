@@ -171,6 +171,15 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **`--spa-fallback` and `--directory-listing` flags; honest `--help`**
+  (#64): the two static-file settings people reach for in the
+  serve-a-folder flow (`cd dist && rws --spa-fallback=index.html`) had no
+  flag, and the unknown-argument error claimed `rws --help` lists every
+  option. Both are flags now, in a "Static files" group of `--help`; `--help`
+  and argument errors say that other settings go in `rws.config.toml` or
+  `RWS_CONFIG_*` and link the full list. [CLI arguments](https://rws8.tech/docs/configuration/cli-args/)
+  now lists every flag the parser accepts (`--tls` and eleven `--acme-*`
+  flags were missing), and a test compares the page with the parser.
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3
