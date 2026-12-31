@@ -49,12 +49,38 @@ Every release ships prebuilt binaries, so no Rust toolchain is needed:
 | Method | Command | Platforms |
 |---|---|---|
 | Install script | `curl -fsSL https://rws8.tech/install.sh \| sh` (`sh -s -- --version 18.8.3 --dir ~/bin` to pin a release or a directory) — downloads the release archive, checks its `.sha256` and installs to `/usr/local/bin`, else `~/.local/bin` (since 18.8.4) | Linux (x86_64, arm64), macOS (Apple Silicon, Intel) |
-| Homebrew | `brew install bohdaq/tap/rws` | macOS (Apple Silicon, Intel), Linux (x86_64, arm64) |
+| Homebrew | `brew tap bohdaq/tap`, `brew trust bohdaq/tap`, `brew install bohdaq/tap/rws` — [Homebrew](#homebrew) | macOS (Apple Silicon, Intel), Linux (x86_64, arm64) |
 | cargo-binstall | `cargo binstall rust-web-server` | everything below, without compiling |
 | apt / dnf | `sudo apt install rws`, `sudo dnf install rws` after adding the repository — [systemd: install from a package](/deployment/systemd/#install-from-a-package); installs and starts the `rws` service (since 18.2.0) | Debian, Ubuntu, Fedora, RHEL and derivatives (x86_64, arm64) |
 | Docker | `docker run -p 7878:7878 -v "$PWD:/srv" bohdaq/rws` (also `ghcr.io/bohdaq/rws`) | linux/amd64, linux/arm64 |
 | Download | [GitHub Releases](https://github.com/bohdaq/rust-web-server/releases/latest) | `x86_64`/`aarch64-unknown-linux-musl`, `x86_64`/`aarch64-apple-darwin`, `x86_64-pc-windows-msvc` |
 | From source | `cargo install rust-web-server` | anywhere Rust 1.99+ runs |
+
+### Homebrew
+
+Homebrew 7 installs from a third-party tap only after you add the tap and
+trust it, so the install is three commands:
+
+<!-- homebrew-install: run in this order by ci/e2e/homebrew.sh -->
+```bash
+brew tap bohdaq/tap
+brew trust bohdaq/tap
+brew install bohdaq/tap/rws
+```
+
+Homebrew 6 and older has no `brew trust`: there `brew install bohdaq/tap/rws` alone taps and installs.
+`brew upgrade rws` updates it after a release.
+
+**Installed from the old `bohdaq/rust-web-server` tap?** That tap stopped
+getting releases; Homebrew 7 refuses to load it ("untrusted tap") and won't
+install the same formula name from two taps. Remove it first, then run the
+three commands above:
+
+<!-- homebrew-migrate: run before the install by ci/e2e/homebrew.sh -->
+```bash
+brew uninstall rws
+brew untap bohdaq/rust-web-server
+```
 
 On Windows, `rws.exe` also runs as a Windows service — see [Windows](/deployment/windows/).
 
