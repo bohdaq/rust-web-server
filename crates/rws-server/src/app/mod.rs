@@ -194,6 +194,24 @@ impl Application for App {
             return Ok(crate::health::respond(probe, verbose));
         }
 
+        // GET/HEAD of `/` serves the site's own index.html when there is one:
+        // rewrite it to that file so the static path below answers it exactly
+        // as a direct `/index.html` request — validators, `304`, Range, HEAD
+        // and compression (#63). Without the file, IndexController's embedded
+        // home page below is unchanged.
+        let index_file_request;
+        let request = if (request.method == crate::request::METHOD.get || request.method == crate::request::METHOD.head)
+            && IndexController::is_matching(request, connection)
+            && file_ext::FileExt::does_file_exist(IndexController::INDEX_FILEPATH)
+        {
+            let mut rewritten = request.clone();
+            rewritten.request_uri = format!("/{}", IndexController::INDEX_FILEPATH);
+            index_file_request = rewritten;
+            &index_file_request
+        } else {
+            request
+        };
+
         let controllers = [
             entry::<IndexController>(),
             entry::<StyleController>(),
