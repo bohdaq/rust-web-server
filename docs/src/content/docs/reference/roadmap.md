@@ -14,7 +14,7 @@ W3C baggage propagation, and spans created automatically for each database query
 :::caution[Coming Soon]
 **WebSocket compression, and WebSocket over HTTP/2 and HTTP/3**
 
-permessage-deflate (RFC 7692), and WebSocket routes served over an HTTP/2 or HTTP/3 connection (extended CONNECT, RFC 8441 / RFC 9220) so a browser that reached the site over HTTP/2 doesn't open a second connection. Today WebSocket routes use HTTP/1.1 Upgrade — see [WebSocket](/features/websocket/). Planned for 18.44.0.
+permessage-deflate (RFC 7692), and WebSocket routes served over an HTTP/2 or HTTP/3 connection (extended CONNECT, RFC 8441 / RFC 9220) so a browser that reached the site over HTTP/2 doesn't open a second connection. Today WebSocket routes use HTTP/1.1 Upgrade — see [WebSocket](/features/websocket/). Planned for 18.42.0.
 :::
 
 Shipped since this page first listed them:
