@@ -358,19 +358,19 @@ Bugs found by using rws for real (recording videos, a public demo) and the
 advisories open at the end of 2026, fixed together so main stays green and
 the release ships with no known install or protocol breakage.
 
-- **Main green** — RustSec advisories (serde_json 1.0.158, wasmtime 51.0.2, #85) and the vite/parse5 advisories (#84); the superseded Dependabot bumps (#81, #83) closed.
-- **http1 graceful shutdown on SIGTERM** (#79) — the `http1`-only build was killed at once by SIGTERM.
-- **#63** Directory index served with the file's validators, so `/` and `dir/` revalidate to `304` and take ranges (#82 by Zixu-Toby-He, landed through #86 with its test's race fixed).
-- **#71** Homebrew 7: install docs add and trust the tap; `ci/check_docs.py` rejects a one-line install and the `Homebrew` workflow runs the documented commands weekly on macOS and Linux (#87).
-- **#77** `Alt-Svc: h3` on HTTP/2 responses, only while the QUIC listener is up (#88).
-- **Large files over HTTP/2 and HTTP/3** — files over 256 KiB failed with a second `content-length` (found while testing #75; #89).
-- **#75** Graceful shutdown waits until responses are sent, not only handlers; `ci/e2e/shutdown_drain.sh` (#90).
-- **#64** `--spa-fallback` and `--directory-listing` flags; `--help` and errors point to settings without a flag; `cli-args.md` checked against the parser (#91).
-- **#62** Rack mark in `logo/` and as the built-in favicon, generated from the site's mark (#92).
-- **#60** Startup banner shows `https` and the ACME domain before the certificate exists (#93).
-- **#70, #78** Client disconnects (TLS handshake hang-ups, HTTP/3 `NO_ERROR` closes) no longer logged as errors (#94).
+- ✅ **Main green** — RustSec advisories (serde_json 1.0.158, wasmtime 51.0.2, #85) and the vite/parse5 advisories (#84); the superseded Dependabot bumps (#81, #83) closed.
+- ✅ **http1 graceful shutdown on SIGTERM** (#79) — the `http1`-only build was killed at once by SIGTERM.
+- ✅ **#63** Directory index served with the file's validators, so `/` and `dir/` revalidate to `304` and take ranges (#82 by Zixu-Toby-He, landed through #86 with its test's race fixed).
+- ✅ **#71** Homebrew 7: install docs add and trust the tap; `ci/check_docs.py` rejects a one-line install and the `Homebrew` workflow runs the documented commands weekly on macOS and Linux (#87).
+- ✅ **#77** `Alt-Svc: h3` on HTTP/2 responses, only while the QUIC listener is up (#88).
+- ✅ **Large files over HTTP/2 and HTTP/3** — files over 256 KiB failed with a second `content-length` (found while testing #75; #89).
+- ✅ **#75** Graceful shutdown waits until responses are sent, not only handlers; `ci/e2e/shutdown_drain.sh` (#90).
+- ✅ **#64** `--spa-fallback` and `--directory-listing` flags; `--help` and errors point to settings without a flag; `cli-args.md` checked against the parser (#91).
+- ✅ **#62** Rack mark in `logo/` and as the built-in favicon, generated from the site's mark (#92).
+- ✅ **#60** Startup banner shows `https` and the ACME domain before the certificate exists (#93).
+- ✅ **#70, #78** Client disconnects (TLS handshake hang-ups, HTTP/3 `NO_ERROR` closes) no longer logged as errors (#94).
 
-**Done when:** each item merged with green CI and its issue closed; main's CI green (cargo audit, cargo deny, the site's npm audit).
+**Done when:** each item merged with green CI and its issue closed; main's CI green (cargo audit, cargo deny, the site's npm audit). *Done 2026-12-31: all merged (Unreleased), issues #60, #62, #63, #64, #70, #71, #75, #77, #78 closed.*
 
 ## 18.44.0 — WebSocket everywhere
 
