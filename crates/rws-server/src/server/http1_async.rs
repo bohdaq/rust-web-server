@@ -43,6 +43,16 @@ const VECTORED_MIN: usize = 16 * 1024;
 #[doc(hidden)]
 pub const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The `Alt-Svc` header on an HTTP/1.1 response over TLS: HTTP/3 while its
+/// listener is up ([`super::alt_svc`], #77), else the HTTP/2 this listener
+/// speaks through ALPN.
+fn alt_svc_header(server_port: i32) -> Header {
+    match super::alt_svc::h3() {
+        Some(h3) => Header { name: Header::_ALT_SVC.into(), value: h3.into() },
+        None => Header { name: Header::_ALT_SVC.into(), value: format!("h2=\":{}\"", server_port).into() },
+    }
+}
+
 /// Serve HTTP/1.1 requests on `stream` until the client closes, asks to close,
 /// idles past [`READ_TIMEOUT`], or sends something unparseable.
 /// `is_tls` adds the `Strict-Transport-Security` and `Alt-Svc` headers.
@@ -195,11 +205,7 @@ where
             response.drop_content_for_status();
             if is_tls {
                 response.headers.push(Header::get_hsts_header());
-                #[cfg(feature = "http3")]
-                let alt_svc = format!("h3=\":{}\"", server_port);
-                #[cfg(not(feature = "http3"))]
-                let alt_svc = format!("h2=\":{}\"", server_port);
-                response.headers.push(Header { name: Header::_ALT_SVC.into(), value: alt_svc.into() });
+                response.headers.push(alt_svc_header(server_port));
             }
             response.headers.push(Header {
                 name: Header::_CONNECTION.into(),
@@ -336,11 +342,7 @@ where
         response.drop_content_for_status();
         if is_tls {
             response.headers.push(Header::get_hsts_header());
-            #[cfg(feature = "http3")]
-            let alt_svc = format!("h3=\":{}\"", server_port);
-            #[cfg(not(feature = "http3"))]
-            let alt_svc = format!("h2=\":{}\"", server_port);
-            response.headers.push(Header { name: Header::_ALT_SVC.into(), value: alt_svc.into() });
+            response.headers.push(alt_svc_header(server_port));
         }
         response.headers.push(Header {
             name: Header::_CONNECTION.into(),

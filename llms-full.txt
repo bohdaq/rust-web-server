@@ -8760,13 +8760,14 @@ request to the HTTPS port with a `301` response.
 
 ## Alt-Svc advertisement
 
-HTTP/1.1 TLS responses include an `Alt-Svc` header so clients learn that a
+Responses over TLS include an `Alt-Svc` header so clients learn that a
 faster protocol is available:
 
-- HTTP/3 build: `Alt-Svc: h3=":7878"`
-- HTTP/2-only build: `Alt-Svc: h2=":7878"`
-
-Browsers that support HTTP/3 will upgrade automatically on subsequent requests.
+- HTTP/3 build, while the QUIC listener is up: `Alt-Svc: h3=":7878"` on
+  HTTP/2 and HTTP/1.1 responses — the only way a browser that started on
+  HTTP/2 finds HTTP/3 ([details](/features/http3-quic/#alt-svc-advertisement))
+- HTTP/2-only build (or no QUIC listener): `Alt-Svc: h2=":7878"` on
+  HTTP/1.1 responses
 
 ## TLS tunnels: other services behind 443
 
@@ -9657,7 +9658,9 @@ Alt-Svc: h2=":7878"
 ```
 
 This tells HTTP/1.1 clients that HTTP/2 is available on the same port. With
-the default `http3` build the header advertises `h3` instead.
+the default `http3` build, HTTP/2 and HTTP/1.1 responses advertise `h3`
+instead while the QUIC listener is up — see
+[HTTP/3: Alt-Svc advertisement](/features/http3-quic/#alt-svc-advertisement).
 
 ## HTTP/2 reverse proxy
 
@@ -9773,16 +9776,24 @@ via `connection.sni_hostname` work the same way for HTTP/3 as for HTTP/2.
 
 ## Alt-Svc advertisement
 
-HTTP/1.1 TLS responses include:
+While the QUIC listener is accepting, HTTP/2 and HTTP/1.1 responses over TLS
+include:
 
 ```
 Alt-Svc: h3=":7878"
 ```
 
 This header tells clients — including browsers — that HTTP/3 is available on
-the same port number over UDP. No client configuration is required; browsers
-such as Chrome and Firefox will upgrade to HTTP/3 automatically on subsequent
-requests after seeing this header.
+the same port number over UDP. Browsers open the first connection with HTTP/2
+(through ALPN) and learn about HTTP/3 only from this header on those responses,
+so Chrome and Firefox move to HTTP/3 on later connections once they have seen
+it; no client configuration is needed. (Before 18.41.0 only HTTP/1.1 responses
+carried it, so browsers stayed on HTTP/2.)
+
+It is sent only once the UDP port is bound: if `run_quic` can't bind it, or
+after it shuts down, HTTP/2 responses carry no `Alt-Svc` and HTTP/1.1
+responses advertise `h2` instead. Cleartext (h2c and plain HTTP/1.1)
+responses never carry it.
 
 ## Forbidden headers
 

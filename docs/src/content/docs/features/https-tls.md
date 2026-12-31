@@ -202,13 +202,14 @@ request to the HTTPS port with a `301` response.
 
 ## Alt-Svc advertisement
 
-HTTP/1.1 TLS responses include an `Alt-Svc` header so clients learn that a
+Responses over TLS include an `Alt-Svc` header so clients learn that a
 faster protocol is available:
 
-- HTTP/3 build: `Alt-Svc: h3=":7878"`
-- HTTP/2-only build: `Alt-Svc: h2=":7878"`
-
-Browsers that support HTTP/3 will upgrade automatically on subsequent requests.
+- HTTP/3 build, while the QUIC listener is up: `Alt-Svc: h3=":7878"` on
+  HTTP/2 and HTTP/1.1 responses — the only way a browser that started on
+  HTTP/2 finds HTTP/3 ([details](/features/http3-quic/#alt-svc-advertisement))
+- HTTP/2-only build (or no QUIC listener): `Alt-Svc: h2=":7878"` on
+  HTTP/1.1 responses
 
 ## TLS tunnels: other services behind 443
 

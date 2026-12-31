@@ -500,3 +500,31 @@ async fn early_hints_arrive_before_the_response_inline_and_spawned() {
     let (hints, status, body) = hinted(&mut send, "GET", "/plain").await;
     assert_eq!((hints.len(), status, body), (0, 200, b"hello /plain".to_vec()));
 }
+
+/// Browsers move from HTTP/2 to HTTP/3 only when an HTTP/2 response carries
+/// `Alt-Svc` (#77): sent over TLS while the QUIC listener is up, not before.
+#[tokio::test]
+async fn tls_responses_advertise_http3_while_its_listener_is_up() {
+    let _g = crate::server::alt_svc::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut send = client(TestApp(None)).await;
+
+    crate::server::alt_svc::note_h3_stopped();
+    let (parts, _) = get(&mut send, "/").await;
+    assert!(parts.headers.get("alt-svc").is_none(), "no HTTP/3 listener, nothing to advertise: {:?}", parts.headers);
+    assert!(parts.headers.get("strict-transport-security").is_some());
+
+    crate::server::alt_svc::note_h3_listening(8443);
+    let (parts, _) = get(&mut send, "/").await;
+    assert_eq!(Some("h3=\":8443\""), parts.headers.get("alt-svc").and_then(|v| v.to_str().ok()));
+    crate::server::alt_svc::note_h3_stopped();
+
+    // h2c (cleartext) never advertises it: Alt-Svc h3 is for https origins.
+    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(super::serve(server_io, peer(), None, false, TestApp(None)));
+    let (h2c, connection) = h2::client::handshake(client_io).await.unwrap();
+    tokio::spawn(connection);
+    crate::server::alt_svc::note_h3_listening(8443);
+    let (parts, _) = get(&mut h2c.clone(), "/").await;
+    crate::server::alt_svc::note_h3_stopped();
+    assert!(parts.headers.get("alt-svc").is_none(), "{:?}", parts.headers);
+}

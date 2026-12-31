@@ -59,6 +59,9 @@ pub(crate) mod body_pump;
 pub(crate) mod sendfile;
 #[cfg(feature = "http2")]
 pub mod per_core;
+#[cfg(feature = "http2")]
+#[doc(hidden)]
+pub mod alt_svc;
 #[doc(hidden)]
 pub mod framing;
 pub mod proxy_protocol;
@@ -1748,6 +1751,8 @@ impl Server {
         };
 
         println!("Listening for QUIC/HTTP3 on UDP {}:{}", server_ip, server_port);
+        // HTTP/1.1 and HTTP/2 responses over TLS advertise it from here on (#77).
+        alt_svc::note_h3_listening(endpoint.local_addr().map(|a| a.port()).unwrap_or(server_port as u16));
 
         loop {
             tokio::select! {
@@ -1788,6 +1793,7 @@ impl Server {
                 }
             }
         }
+        alt_svc::note_h3_stopped();
     }
 }
 

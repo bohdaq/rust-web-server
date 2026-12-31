@@ -1422,7 +1422,7 @@ fn promote_body_headers(response: &mut Response) {
     }
 }
 
-/// After the app ran: metrics, gzip, HSTS (over TLS) and the access log;
+/// After the app ran: metrics, gzip, HSTS and `Alt-Svc` (over TLS) and the access log;
 /// `None` (a 500) for an error.
 fn finish(request: Request, result: Result<Result<Response, String>, String>, peer: SocketAddr, started: Instant, https: bool) -> Option<(Response, bool)> {
     let mut response = match result {
@@ -1448,6 +1448,11 @@ fn finish(request: Request, result: Result<Result<Response, String>, String>, pe
     response.drop_content_for_status();
     if https {
         response.headers.push(Header::get_hsts_header());
+        // Browsers learn about HTTP/3 only from this on an HTTP/2 response
+        // (#77): advertised while the QUIC listener is up.
+        if let Some(h3) = crate::server::alt_svc::h3() {
+            response.headers.push(Header { name: Header::_ALT_SVC.into(), value: h3.into() });
+        }
     }
     Log::log_served(&request, &mut response, &peer);
     let is_head = request.method == crate::request::METHOD.head;

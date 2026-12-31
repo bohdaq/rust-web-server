@@ -171,6 +171,13 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **HTTP/3 advertised on HTTP/2 responses** (#77): `Alt-Svc: h3=":<port>"`
+  was sent only on HTTP/1.1 responses, but browsers reach a site over
+  HTTP/2 and learn about HTTP/3 only from `Alt-Svc` there, so they never
+  switched. HTTP/2 and HTTP/1.1 responses over TLS now carry it, and only
+  once the QUIC listener has bound its UDP port (until it shuts down) —
+  previously HTTP/1.1 advertised `h3` even when that bind failed.
+  [HTTP/3: Alt-Svc](https://rws8.tech/docs/features/http3-quic/#alt-svc-advertisement).
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3

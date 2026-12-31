@@ -62,16 +62,24 @@ via `connection.sni_hostname` work the same way for HTTP/3 as for HTTP/2.
 
 ## Alt-Svc advertisement
 
-HTTP/1.1 TLS responses include:
+While the QUIC listener is accepting, HTTP/2 and HTTP/1.1 responses over TLS
+include:
 
 ```
 Alt-Svc: h3=":7878"
 ```
 
 This header tells clients — including browsers — that HTTP/3 is available on
-the same port number over UDP. No client configuration is required; browsers
-such as Chrome and Firefox will upgrade to HTTP/3 automatically on subsequent
-requests after seeing this header.
+the same port number over UDP. Browsers open the first connection with HTTP/2
+(through ALPN) and learn about HTTP/3 only from this header on those responses,
+so Chrome and Firefox move to HTTP/3 on later connections once they have seen
+it; no client configuration is needed. (Before 18.41.0 only HTTP/1.1 responses
+carried it, so browsers stayed on HTTP/2.)
+
+It is sent only once the UDP port is bound: if `run_quic` can't bind it, or
+after it shuts down, HTTP/2 responses carry no `Alt-Svc` and HTTP/1.1
+responses advertise `h2` instead. Cleartext (h2c and plain HTTP/1.1)
+responses never carry it.
 
 ## Forbidden headers
 
