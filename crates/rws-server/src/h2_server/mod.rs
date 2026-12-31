@@ -991,6 +991,15 @@ impl Conn {
         if !self.streams.contains_key(&stream) {
             return; // reset by the client meanwhile
         }
+        // A streamed body (file or pipe) is the whole body, and its headers say
+        // its length; content_range_list is ignored, as HTTP/1.1 ignores it.
+        // A static file over STREAM_THRESHOLD used to keep a leftover entry
+        // here, and its content-length contradicted the file's: clients
+        // refused the response (a duplicate content-length is a protocol
+        // error in HTTP/2), so no large file downloaded over HTTP/2.
+        if response.stream_file.is_some() || response.stream_pipe.is_some() {
+            response.content_range_list.clear();
+        }
         let mut producer = crate::server::body_stream::spawn_producer(&mut response);
         if is_head {
             producer = None;

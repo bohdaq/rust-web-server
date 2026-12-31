@@ -48,6 +48,16 @@ impl Application for TestApp {
             let mut r = Response::text(STATUS_CODE_REASON_PHRASE.n200_ok, "");
             r.content_range_list[0].body = big_body();
             r
+        } else if request.request_uri == "/file-as-static" {
+            // As the static controller answers a large file: the file and its
+            // length, beside the placeholder body the response came with.
+            let path = self.0.clone().unwrap();
+            let len = std::fs::metadata(&path).unwrap().len();
+            let mut r = Response::text(STATUS_CODE_REASON_PHRASE.n200_ok, "placeholder that is not the body");
+            r.headers.push(Header::new("Content-Type", "application/octet-stream".to_string()));
+            r.headers.push(Header::new("Content-Length", len.to_string()));
+            r.stream_file = Some(path);
+            r
         } else if request.request_uri == "/file" {
             let mut r = Response::text(STATUS_CODE_REASON_PHRASE.n200_ok, "");
             r.content_range_list.clear();
@@ -499,4 +509,30 @@ async fn early_hints_arrive_before_the_response_inline_and_spawned() {
     }
     let (hints, status, body) = hinted(&mut send, "GET", "/plain").await;
     assert_eq!((hints.len(), status, body), (0, 200, b"hello /plain".to_vec()));
+}
+
+/// A streamed file is the whole body: a placeholder left in
+/// `content_range_list` must not add a second content-length or bytes.
+/// Every static file over the streaming threshold looked like this, and
+/// HTTP/2 clients refused it (curl: "Invalid HTTP header field … content-length").
+#[tokio::test]
+async fn a_streamed_file_ignores_a_leftover_body() {
+    const LEN: usize = 400 * 1024;
+    let file = crate::test_env::TempPath::new("h2_streamed_file_with_leftover.bin");
+    let bytes: Vec<u8> = (0..LEN).map(|i| (i % 253) as u8).collect();
+    std::fs::write(&*file, &bytes).unwrap();
+    let mut send = client(TestApp(Some(file.to_string_lossy().to_string()))).await;
+
+    let (parts, body) = get(&mut send, "/file-as-static").await;
+    assert_eq!(200, parts.status.as_u16());
+    let lengths: Vec<_> = parts.headers.get_all("content-length").iter().map(|v| v.to_str().unwrap().to_string()).collect();
+    assert_eq!(vec![LEN.to_string()], lengths, "exactly one content-length, the file's");
+    assert_eq!(1, parts.headers.get_all("content-type").iter().count());
+    assert_eq!(bytes, body);
+
+    let request = http::Request::head("https://x/file-as-static").body(()).unwrap();
+    let (response, _) = send.clone().ready().await.unwrap().send_request(request, true).unwrap();
+    let (parts, body) = read(response).await;
+    assert_eq!(vec![LEN.to_string()], parts.headers.get_all("content-length").iter().map(|v| v.to_str().unwrap().to_string()).collect::<Vec<_>>());
+    assert!(body.is_empty());
 }
