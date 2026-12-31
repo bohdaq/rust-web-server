@@ -1077,9 +1077,19 @@ pub async fn serve_tls_connection(
     };
     match handshake.await {
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {} // client never finished the handshake
+        // A client that hangs up mid-handshake — a port scanner, a probe
+        // reading only the certificate, a browser cancelling a speculative
+        // connection — is not a server error (#70): counted, printed only
+        // with --verbose.
+        Err(e) if client_hung_up(&e) => {
+            crate::metrics::tls::record_handshake_failure();
+            if crate::entry_point::verbose() {
+                eprintln!("TLS handshake from {peer_addr} ended by the client: {e}");
+            }
+        }
         Err(e) => {
             crate::metrics::tls::record_handshake_failure();
-            eprintln!("TLS handshake failed: {}", e)
+            eprintln!("TLS handshake with {peer_addr} failed: {}", e)
         }
         Ok(tls_stream) => {
             let server_conn = tls_stream.get_ref().1;
@@ -1794,7 +1804,13 @@ impl Server {
                                     Ok(conn) => {
                                         let peer_addr = conn.remote_address();
                                         if let Err(e) = h3_handler::handle_connection(conn, peer_addr, app).await {
-                                            eprintln!("H3 connection error: {}", e);
+                                            eprintln!("{}", e);
+                                        }
+                                    }
+                                    // A client that gives up during the QUIC handshake (#78).
+                                    Err(e) if h3_handler::quic_closed_normally(&e) => {
+                                        if crate::entry_point::verbose() {
+                                            eprintln!("QUIC handshake ended by the client: {e}");
                                         }
                                     }
                                     Err(e) => eprintln!("QUIC connection error: {}", e),
@@ -1827,6 +1843,19 @@ impl Server {
 
 
 
+
+/// Whether a TLS handshake error is the client hanging up (#70): the
+/// connection reset, aborted or closed before the handshake finished. A
+/// refused handshake (no shared protocol or cipher, a bad client
+/// certificate) is a rustls error of another kind and stays an error.
+#[cfg(feature = "http2")]
+pub(crate) fn client_hung_up(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        e.kind(),
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof | ErrorKind::NotConnected
+    )
+}
 
 /// The message for a listener that can't be bound: one line naming the
 /// address and what to do, instead of a panic (18.37.0).

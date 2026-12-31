@@ -232,3 +232,71 @@ fn authority_becomes_the_host_header() {
     let request = http::Request::get("/").body(()).unwrap();
     assert!(super::request_headers(&request).iter().all(|h| !h.name.eq_ignore_ascii_case("host")));
 }
+
+/// #78: a client closing its connection after its requests is how HTTP/3
+/// connections end; `handle_connection` returns `Ok` (nothing is logged),
+/// and only a close with an error code is an error.
+#[tokio::test]
+async fn a_client_closing_its_connection_is_not_an_error() {
+    let (cert, key) = (TempPath::new("h3_close_cert.pem"), TempPath::new("h3_close_key.pem"));
+    let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    std::fs::write(cert.as_str(), certified.cert.pem()).unwrap();
+    std::fs::write(key.as_str(), certified.signing_key.serialize_pem()).unwrap();
+    let server_config = crate::tls::create_quinn_server_config(cert.as_str(), key.as_str()).unwrap();
+    let endpoint = quinn::Endpoint::server(server_config, "127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = endpoint.local_addr().unwrap();
+    let (ended_tx, mut ended) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(incoming) = endpoint.accept().await {
+            let ended_tx = ended_tx.clone();
+            tokio::spawn(async move {
+                let conn = incoming.await.unwrap();
+                let peer = conn.remote_address();
+                let _ = ended_tx.send(super::handle_connection(conn, peer, H3App { big_file: String::new() }).await);
+            });
+        }
+    });
+
+    // H3_NO_ERROR and 0: normal ends.
+    for code in [0x100u32, 0] {
+        let (mut send, client) = connect(addr, certified.cert.der().to_vec()).await;
+        let (status, _, _) = fetch(&mut send, "GET", "/hello", None).await;
+        assert_eq!(200, status);
+        client.close(code.into(), b"done");
+        let result = tokio::time::timeout(std::time::Duration::from_secs(5), ended.recv()).await.unwrap().unwrap();
+        assert_eq!(Ok(()), result, "close code {code:#x}");
+    }
+
+    // H3_GENERAL_PROTOCOL_ERROR is an error, reported with the peer.
+    let (mut send, client) = connect(addr, certified.cert.der().to_vec()).await;
+    let _ = fetch(&mut send, "GET", "/hello", None).await;
+    client.close(0x101u32.into(), b"broken");
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), ended.recv()).await.unwrap().unwrap();
+    let error = result.unwrap_err();
+    assert!(error.contains("H3 stream accept error from 127.0.0.1:"), "{error}");
+}
+
+/// The QUIC close the issue's curl sent ("closed abruptly in the absence of
+/// any error" is the description of the transport code NO_ERROR), and the
+/// other ends that aren't errors; a protocol violation is one.
+#[test]
+fn quic_closes_without_an_error_are_normal() {
+    use super::quic_closed_normally;
+    let transport = |code| quinn::ConnectionError::ConnectionClosed(quinn::ConnectionClose {
+        error_code: code,
+        frame_type: None,
+        reason: Bytes::new(),
+    });
+    let application = |code: u32| quinn::ConnectionError::ApplicationClosed(quinn::ApplicationClose {
+        error_code: code.into(),
+        reason: Bytes::new(),
+    });
+    assert!(quic_closed_normally(&transport(quinn::TransportErrorCode::NO_ERROR)));
+    assert!(quic_closed_normally(&application(0x100)));
+    assert!(quic_closed_normally(&application(0)));
+    assert!(quic_closed_normally(&quinn::ConnectionError::TimedOut));
+    assert!(quic_closed_normally(&quinn::ConnectionError::LocallyClosed));
+    assert!(!quic_closed_normally(&transport(quinn::TransportErrorCode::PROTOCOL_VIOLATION)));
+    assert!(!quic_closed_normally(&application(0x101)));
+    assert!(!quic_closed_normally(&quinn::ConnectionError::Reset));
+}
