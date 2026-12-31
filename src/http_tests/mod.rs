@@ -2,6 +2,7 @@
 //! through the server, the app or a config reload: those live in this crate,
 //! so the tests do too (spec/WORKSPACE_SPLIT.md).
 
+mod cli_args_docs;
 mod cors;
 mod fixtures;
 mod range;

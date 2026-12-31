@@ -73,16 +73,22 @@ pub fn check_binary_args(args: &[String]) -> Result<(), String> {
         match flag {
             Some(_) if has_value => {}
             Some(flag) => {
-                return Err(format!("rws: {arg} needs a value: --{}=<value>\nrws --help lists every option.", flag.long_form));
+                return Err(format!("rws: {arg} needs a value: --{}=<value>\n{MORE_SETTINGS}", flag.long_form));
             }
             None => {
                 let hint = closest_flag(name, &flags).map(|f| format!(" Did you mean --{f}?")).unwrap_or_default();
-                return Err(format!("rws: unknown argument '{arg}'.{hint}\nrws --help lists every option."));
+                return Err(format!("rws: unknown argument '{arg}'.{hint}\n{MORE_SETTINGS}"));
             }
         }
     }
     Ok(())
 }
+
+/// What an argument error points to: `--help` lists the flags, and the
+/// settings without one are config-file keys and environment variables (#64:
+/// the message used to say `--help` listed every option, and it didn't).
+const MORE_SETTINGS: &str = "rws --help lists the flags; settings without a flag go in rws.config.toml or RWS_CONFIG_*:\n\
+    https://rws8.tech/docs/configuration/env-vars/";
 
 /// The flag closest to `name` (edit distance at most 2, or a prefix of one).
 fn closest_flag(name: &str, flags: &[CommandLineArgument]) -> Option<String> {
@@ -139,17 +145,23 @@ fn help_text() -> String {
          An rws.config.toml with [[route]]/[[upstream]] sections in the working\n\
          directory runs rws as a config-driven reverse proxy instead.\n\n\
          Each option is also an environment variable (shown) and a key in rws.config.toml.\n\
+         More settings have no flag (spa_fallback_routes, compression, rate limits, ...):\n\
+         set them in rws.config.toml or as RWS_CONFIG_* (every setting: link at the end).\n\
          Values: --port=8080 or --port 8080.\n",
         env!("CARGO_PKG_VERSION")
     );
     let list = CommandLineArgument::get_command_line_arg_list();
     let common = ["port", "ip", "thread-count", "tls", "tls-cert-file", "tls-key-file"];
     type Wanted = Box<dyn Fn(&str) -> bool>;
-    let groups: [(&str, Wanted); 4] = [
+    let static_files = ["spa-fallback", "directory-listing"];
+    let groups: [(&str, Wanted); 5] = [
         ("Common options", Box::new(move |l: &str| common.contains(&l))),
+        ("Static files", Box::new(move |l: &str| static_files.contains(&l))),
         ("Automatic HTTPS (ACME)", Box::new(|l: &str| l.starts_with("acme-") || l == "http-redirect-port")),
         ("CORS", Box::new(|l: &str| l.starts_with("cors-"))),
-        ("Other", Box::new(move |l: &str| !common.contains(&l) && !l.starts_with("acme-") && l != "http-redirect-port" && !l.starts_with("cors-"))),
+        ("Other", Box::new(move |l: &str| {
+            !common.contains(&l) && !static_files.contains(&l) && !l.starts_with("acme-") && l != "http-redirect-port" && !l.starts_with("cors-")
+        })),
     ];
     for (title, wanted) in groups.iter() {
         let mut section = String::new();
@@ -350,6 +362,21 @@ impl CommandLineArgument {
                 "On-demand TLS: URL asked ?domain=<name> before each order; 2xx allows it"),
         ];
         for (long_form, environment_variable, hint) in long_only {
+            argument_list.push(CommandLineArgument {
+                short_form: "".to_string(),
+                long_form: long_form.to_string(),
+                environment_variable: environment_variable.to_string(),
+                _hint: Some(hint.to_string()),
+            });
+        }
+
+        // The serve-a-folder flow (`cd dist && rws`) turns these on (#64).
+        for (long_form, environment_variable, hint) in [
+            ("spa-fallback", Config::RWS_CONFIG_SPA_FALLBACK,
+                "File served for paths that match no file, e.g. index.html for a single-page app's deep links"),
+            ("directory-listing", "RWS_CONFIG_DIRECTORY_LISTING",
+                "false: answer 404 for a directory without index.html instead of listing it (default true)"),
+        ] {
             argument_list.push(CommandLineArgument {
                 short_form: "".to_string(),
                 long_form: long_form.to_string(),
