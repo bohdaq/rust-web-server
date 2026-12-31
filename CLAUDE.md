@@ -318,7 +318,7 @@ assert_eq!(200, res.status());
 
 ### Graceful shutdown
 
-HTTP/1.1 (`http1` feature, `ctrlc` dep): a `SIGINT`/`SIGTERM` handler sets an `AtomicBool`; the accept loop exits and the `ThreadPool` drains in-flight requests before the process exits.
+HTTP/1.1 (`http1` feature): `server::sync_shutdown` installs `SIGINT`/`SIGTERM` handlers with `sigaction` (an atomic store; `ctrlc` only on non-Unix — its `termination` feature would take `SIGHUP`, which must stay reload) and `Server::run` polls them through `Shutdown::step`: SIGTERM clears `SERVER_READY`, keeps accepting for `shutdown_delay_secs`, then stops, sets `sync_shutdown::stopping()` (keep-alive responses get `Connection: close`) and `drain`s `REQUESTS_IN_FLIGHT` (counted in `process_upgradable` until the response is written) for at most `shutdown_timeout_secs`; SIGINT skips both. The pool is dropped, not joined (idle keep-alive workers would hold the exit for 30 s). `tests/sigterm_http1.rs` (own binary: it SIGTERMs itself) checks exit 0, SIGHUP, and a request in flight.
 
 HTTP/2 + HTTP/3 (async features): `tokio::signal` handles `SIGINT` and `SIGTERM`; each `run_tls`/`run_quic` loop `select!`s on the signal and breaks cleanly. `SERVER_READY` is cleared before breaking. `server::request_shutdown()` (a process-wide `watch`, irreversible — tested in its own binary, `tests/request_shutdown.rs`) resolves the same `sigterm()` arm; `rws --windows-service=<dir>` (`main.rs::windows_service_mode`, `windows-service` crate) calls it on the SCM's Stop/Shutdown, after `main` builds the runtime itself and runs `serve()` (the async mains' body) inside the service. CI: `packaging.yml` job `windows-service`.
 
