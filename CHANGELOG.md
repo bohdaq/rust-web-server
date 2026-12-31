@@ -17,6 +17,14 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
   The docs site also forces `parse5` 8.1.1 (GHSA-wp8c-jm64-5g84, a denial
   of service in `parse5` 7.0.0–8.1.0) under `@lit-labs/ssr`, which still
   asks for 7.x; its pre-rendered pages are unchanged.
+- **serde_json 1.0.158 and wasmtime 51.0.2** (RUSTSEC-2026-0649, -0650,
+  -0659: a stack overflow when parsing untrusted JSON into `Value`,
+  unvalidated `RawValue`s from maps, non-UTF-8 error messages;
+  RUSTSEC-2026-0691 to -0693: a Wasm guest could corrupt host memory with
+  Winch's table operations or abort the host). rws's own JSON parsing is
+  hand-rolled; serde_json comes in with the `serde`, `sso` and
+  `gateway-api` features and through dependencies. wasmtime is used only
+  by the `wasm-plugins` feature.
 
 - **wasmtime 51.0.1** (RUSTSEC-2026-0633 to -0643 and -0646 to -0648:
   memory corruption, host segfaults and panics a Wasm guest could cause,
