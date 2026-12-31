@@ -40,6 +40,11 @@ fn request_headers(request: &http::Request<()>) -> Vec<Header> {
     headers
 }
 
+/// Serve one QUIC connection's HTTP/3 requests until it ends. `Ok(())` when
+/// the client (or this server) closed it without an error (#78: that is how
+/// every HTTP/3 connection ends, and it used to be printed as an error);
+/// `Err` with the peer address for a real connection error, for the caller
+/// to log.
 pub async fn handle_connection(
     conn: quinn::Connection,
     peer_addr: std::net::SocketAddr,
@@ -53,11 +58,19 @@ pub async fn handle_connection(
         .and_then(|d| d.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
         .and_then(|d| d.server_name.clone());
 
-    let mut h3_conn = h3::server::builder()
+    let mut h3_conn = match h3::server::builder()
         .max_field_section_size(crate::h2_server::MAX_HEADER_LIST_SIZE as u64)
         .build(h3_quinn::Connection::new(conn))
         .await
-        .map_err(|e| format!("H3 connection error: {}", e))?;
+    {
+        Ok(h3_conn) => h3_conn,
+        // The client went away before the control streams were set up.
+        Err(e) if closed_normally(&e) => {
+            debug(format_args!("H3 connection from {peer_addr} closed before it started: {e}"));
+            return Ok(());
+        }
+        Err(e) => return Err(format!("H3 connection error from {peer_addr}: {}", e)),
+    };
 
     loop {
         match h3_conn.accept().await {
@@ -87,10 +100,14 @@ pub async fn handle_connection(
                 });
             }
             Ok(None) => break,
-            Err(e) => {
-                eprintln!("H3 stream accept error: {}", e);
+            // A client closing its connection after its requests is how an
+            // HTTP/3 connection ends (#78): not an error.
+            Err(e) if closed_normally(&e) => {
+                debug(format_args!("H3 connection from {peer_addr} closed: {e}"));
                 break;
             }
+            // A real error: the caller logs it.
+            Err(e) => return Err(format!("H3 stream accept error from {peer_addr}: {}", e)),
         }
     }
 
@@ -357,3 +374,52 @@ async fn send_error_response(
 
 #[cfg(test)]
 mod tests;
+
+/// A line only `--verbose` prints: the debug level of connection ends that
+/// are not errors (#70, #78).
+fn debug(line: std::fmt::Arguments<'_>) {
+    if crate::entry_point::verbose() {
+        eprintln!("{line}");
+    }
+}
+
+/// Whether an HTTP/3 connection error is the peer (or this server) closing
+/// it without an error (#78): `H3_NO_ERROR`, an idle timeout, or a QUIC close
+/// whose code says no error. Everything else is a real error.
+pub(crate) fn closed_normally(e: &h3::error::ConnectionError) -> bool {
+    use h3::quic::ConnectionErrorIncoming;
+    if e.is_h3_no_error() {
+        return true;
+    }
+    match e {
+        h3::error::ConnectionError::Timeout { .. } => true,
+        h3::error::ConnectionError::Remote { 0: incoming, .. } => match incoming {
+            ConnectionErrorIncoming::ApplicationClose { error_code } => application_code_is_no_error(*error_code),
+            ConnectionErrorIncoming::Timeout => true,
+            ConnectionErrorIncoming::Undefined(error) => {
+                let error: &(dyn std::error::Error + 'static) = &**error;
+                error.downcast_ref::<quinn::ConnectionError>().is_some_and(quic_closed_normally)
+            }
+            ConnectionErrorIncoming::InternalError(_) => false,
+        },
+        _ => false,
+    }
+}
+
+/// `H3_NO_ERROR` (0x100), or 0, which some clients send as "no error".
+fn application_code_is_no_error(code: u64) -> bool {
+    code == 0x100 || code == 0
+}
+
+/// Whether a QUIC connection ended without an error (#78): the peer closed
+/// it with `NO_ERROR` ("closed abruptly in the absence of any error" is that
+/// code's description, not a failure), an application close with a no-error
+/// code, an idle timeout, or this server closing it.
+pub(crate) fn quic_closed_normally(e: &quinn::ConnectionError) -> bool {
+    match e {
+        quinn::ConnectionError::ConnectionClosed(close) => close.error_code == quinn::TransportErrorCode::NO_ERROR,
+        quinn::ConnectionError::ApplicationClosed(close) => application_code_is_no_error(close.error_code.into_inner()),
+        quinn::ConnectionError::TimedOut | quinn::ConnectionError::LocallyClosed => true,
+        _ => false,
+    }
+}

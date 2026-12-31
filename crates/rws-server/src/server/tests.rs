@@ -956,3 +956,18 @@ fn drain_waits_for_requests_in_flight() {
         drop(stuck);
     });
 }
+
+/// #70: a client hanging up during the TLS handshake (a scanner, a probe
+/// that only reads the certificate) isn't printed; a refused handshake is.
+#[cfg(feature = "http2")]
+#[test]
+fn a_client_hanging_up_mid_handshake_is_not_an_error() {
+    use std::io::{Error, ErrorKind};
+    for kind in [ErrorKind::ConnectionReset, ErrorKind::ConnectionAborted, ErrorKind::BrokenPipe, ErrorKind::UnexpectedEof] {
+        assert!(super::client_hung_up(&Error::from(kind)), "{kind:?}");
+    }
+    // What tokio-rustls returns for a rustls refusal (no shared cipher, a bad
+    // client certificate): InvalidData.
+    assert!(!super::client_hung_up(&Error::new(ErrorKind::InvalidData, "peer is incompatible: NoCipherSuitesInCommon")));
+    assert!(!super::client_hung_up(&Error::other("unexpected")));
+}

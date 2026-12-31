@@ -171,6 +171,15 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ### Fixed
 
+- **Client disconnects no longer logged as errors** (#70, #78): a client
+  hanging up during the TLS handshake (`TLS handshake failed: Connection
+  reset by peer`) and an HTTP/3 client closing its connection normally
+  (`H3 stream accept error: … closed abruptly in the absence of any error`,
+  the QUIC `NO_ERROR` close) printed an error line each, filling the logs of
+  public servers. They now print only with `--verbose` (the handshake
+  failure metric still counts them); refused handshakes and HTTP/3 closes
+  with an error code are still printed, now with the client's address.
+  [Troubleshooting](https://rws8.tech/docs/reference/troubleshooting/#connections-a-client-ends-arent-errors).
 - Docs: syslog, OTLP logs, IP anonymisation and redaction, and the audit
   log's hash chain were labelled "since 18.33.0"; they shipped in 18.28.0.
   The Library Quick Start no longer says `run_tls` alone serves HTTP/3
