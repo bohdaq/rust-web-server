@@ -160,7 +160,7 @@ static content reused from what already exists.
 
 - Root-marketing vs docs-at-root (checklist #1).
 - Blog vs plain changelog page.
-- Is a logo/wordmark refresh in scope, or keep the current `logo.svg`?
+- Is a logo/wordmark refresh in scope, or keep the current `logo.svg`? *Resolved: the rack mark (`site/src/brand/mark.js`); `logo/` and the built-in favicon are generated from it by `site/scripts/logo.js` (#62).*
 
 ## Hosting and the docs MCP server
 
