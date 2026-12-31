@@ -250,7 +250,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [acme-pebble, acme-dns01, acme-dns-api, acme-shared, acme-on-demand, h2spec, slow-clients, config-reload, access-log, proxy-policies, upgrade, syslog-tls, mirror, early-hints, dictionary, h3-upstream, authz, mcp-gateway, llm-proxy, admin, admin-identity, admin-ui, wasm-plugins, wasm-shim, systemd, mtls-crl, tls-internal, fastcgi, oidc, ws-upgrade, cluster, waf, fleet, native-histograms, otlp, observability-recipes, grpc, proxy-protocol, realtime, openapi, tower, starters, doc-walkthroughs]
+        check: [acme-pebble, acme-dns01, acme-dns-api, acme-shared, acme-on-demand, h2spec, slow-clients, shutdown-drain, config-reload, access-log, proxy-policies, upgrade, syslog-tls, mirror, early-hints, dictionary, h3-upstream, authz, mcp-gateway, llm-proxy, admin, admin-identity, admin-ui, wasm-plugins, wasm-shim, systemd, mtls-crl, tls-internal, fastcgi, oidc, ws-upgrade, cluster, waf, fleet, native-histograms, otlp, observability-recipes, grpc, proxy-protocol, realtime, openapi, tower, starters, doc-walkthroughs]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -334,6 +334,9 @@ jobs:
       - name: Idle / slow clients can't starve the server
         if: matrix.check == 'slow-clients'
         run: ci/e2e/slow_clients.sh target/debug/rws
+      - name: Graceful shutdown keeps in-flight downloads (HTTP/1.1 sendfile, h2c)
+        if: matrix.check == 'shutdown-drain'
+        run: ci/e2e/shutdown_drain.sh target/debug/rws
       - name: rws --check and SIGHUP route reload
         if: matrix.check == 'config-reload'
         run: ci/e2e/config_reload.sh target/debug/rws
@@ -597,6 +600,8 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci
       - run: npm audit --audit-level=moderate
+      # logo/ and the built-in favicon are drawn from the site's mark (#62)
+      - run: node scripts/logo.js --check
       - run: npm run build
 
   docs-mcp:
@@ -633,8 +638,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Links between pages, links to repo files, every RWS_CONFIG_* on env-vars.md
-      - run: python3 ci/check_docs.py
+      # Links between pages, links to repo files, every RWS_CONFIG_* on env-vars.md,
+      # Homebrew installs that add and trust the tap (#71)
+      - run: python3 ci/check_docs.py --self-test && python3 ci/check_docs.py
       # llms.txt / llms-full.txt are generated from docs/ — fails when not regenerated
       - run: python3 ci/gen_llms.py --check
       # The Cursor rule and Copilot instructions are generated from the agent skill

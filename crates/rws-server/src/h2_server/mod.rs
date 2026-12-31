@@ -151,6 +151,9 @@ struct Stream {
     /// A body streamed to a handler that is already running (#31): DATA
     /// goes here, and the window is credited back only as the handler reads.
     streamed: Option<StreamedBody>,
+    /// Counts the request until the stream is forgotten — response sent or
+    /// reset, or the connection gone: a graceful shutdown waits for it (#75).
+    _in_flight: crate::metrics::InFlight,
 }
 
 /// The connection's side of a streamed request body.
@@ -820,6 +823,7 @@ impl Conn {
                 recv_unacked: 0,
                 outgoing: None,
                 streamed: None,
+                _in_flight: crate::metrics::InFlight::start(),
             },
         );
     }
@@ -990,6 +994,15 @@ impl Conn {
         };
         if !self.streams.contains_key(&stream) {
             return; // reset by the client meanwhile
+        }
+        // A streamed body (file or pipe) is the whole body, and its headers say
+        // its length; content_range_list is ignored, as HTTP/1.1 ignores it.
+        // A static file over STREAM_THRESHOLD used to keep a leftover entry
+        // here, and its content-length contradicted the file's: clients
+        // refused the response (a duplicate content-length is a protocol
+        // error in HTTP/2), so no large file downloaded over HTTP/2.
+        if response.stream_file.is_some() || response.stream_pipe.is_some() {
+            response.content_range_list.clear();
         }
         let mut producer = crate::server::body_stream::spawn_producer(&mut response);
         if is_head {
@@ -1422,7 +1435,7 @@ fn promote_body_headers(response: &mut Response) {
     }
 }
 
-/// After the app ran: metrics, gzip, HSTS (over TLS) and the access log;
+/// After the app ran: metrics, gzip, HSTS and `Alt-Svc` (over TLS) and the access log;
 /// `None` (a 500) for an error.
 fn finish(request: Request, result: Result<Result<Response, String>, String>, peer: SocketAddr, started: Instant, https: bool) -> Option<(Response, bool)> {
     let mut response = match result {
@@ -1448,6 +1461,11 @@ fn finish(request: Request, result: Result<Result<Response, String>, String>, pe
     response.drop_content_for_status();
     if https {
         response.headers.push(Header::get_hsts_header());
+        // Browsers learn about HTTP/3 only from this on an HTTP/2 response
+        // (#77): advertised while the QUIC listener is up.
+        if let Some(h3) = crate::server::alt_svc::h3() {
+            response.headers.push(Header { name: Header::_ALT_SVC.into(), value: h3.into() });
+        }
     }
     Log::log_served(&request, &mut response, &peer);
     let is_head = request.method == crate::request::METHOD.head;

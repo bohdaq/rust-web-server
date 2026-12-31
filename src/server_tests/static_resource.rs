@@ -897,3 +897,235 @@ fn static_files_are_revalidated_not_uncacheable() {
     let health = via_app(&static_request(METHOD.get, "/healthz", vec![]), ServerConfig::default());
     assert_eq!(Header::_DO_NOT_STORE_CACHE, health.header(Header::_CACHE_CONTROL).unwrap().value);
 }
+
+// ── #63: directory URLs serve the index file's validators ────────────────────
+
+fn header_value(response: &Response, name: &str) -> String {
+    response
+        .headers
+        .iter()
+        .find(|h| h.name == name)
+        .map(|h| h.value.to_string())
+        .unwrap_or_else(|| panic!("no {name} header in {:?}", response.headers))
+}
+
+fn served_index_dir(name: &str, body: &[u8]) -> (crate::test_env::TempPath, String, String) {
+    let dir = crate::test_env::TempPath::new_in_cwd(name);
+    std::fs::create_dir(&*dir).unwrap();
+    std::fs::write(dir.join("index.html"), body).unwrap();
+    let dir_name = dir.file_name().unwrap().to_string_lossy().to_string();
+    (dir, format!("/{dir_name}/"), format!("/{dir_name}/index.html"))
+}
+
+fn default_app(method: &str, uri: &str, headers: Vec<Header>) -> Response {
+    via_app(&static_request(method, uri, headers), crate::server_config::ServerConfig::default())
+}
+
+#[test]
+fn a_directory_url_carries_its_index_files_validators_and_honours_conditions() {
+    // Over the compression threshold (512 B) so an encoded representation is compared too.
+    let body = b"<!DOCTYPE html><html><body><h1>directory index</h1><p>some more bytes for a range</p></body></html>".repeat(8);
+    let (_dir, dir_url, file_url) = served_index_dir("dir_validators", &body);
+    let dir_no_slash = dir_url.trim_end_matches('/').to_string();
+    let get = |uri: &str, headers: Vec<Header>| default_app(METHOD.get, uri, headers);
+    let head = |uri: &str, headers: Vec<Header>| default_app(METHOD.head, uri, headers);
+
+    let direct = get(&file_url, vec![]);
+    assert_eq!(200, direct.status_code);
+    let etag = etag_of(&direct);
+    let last_modified = header_value(&direct, Header::_LAST_MODIFIED);
+
+    // HEAD: the directory URL reports the same validators as the file itself.
+    let direct_head = head(&file_url, vec![]);
+    assert_eq!(etag, etag_of(&direct_head));
+    for url in [&dir_url, &dir_no_slash] {
+        let response = head(url, vec![]);
+        assert_eq!(200, response.status_code, "{url}");
+        assert_eq!(etag, etag_of(&response), "ETag of {url}");
+        assert_eq!(last_modified, header_value(&response, Header::_LAST_MODIFIED), "Last-Modified of {url}");
+    }
+
+    // GET: same bytes, type and validators as the file.
+    for url in [&dir_url, &dir_no_slash] {
+        let response = get(url, vec![]);
+        assert_eq!(200, response.status_code, "{url}");
+        assert_eq!(body.to_vec(), response.content_range_list[0].body, "{url}");
+        assert_eq!(crate::mime_type::MimeType::TEXT_HTML, response.content_range_list[0].content_type, "{url}");
+        assert_eq!(etag, etag_of(&response), "ETag of {url}");
+        assert_eq!(last_modified, header_value(&response, Header::_LAST_MODIFIED), "Last-Modified of {url}");
+        assert_eq!("no-cache", header_value(&response, Header::_CACHE_CONTROL), "{url}");
+    }
+
+    // If-None-Match: the file's ETag (alone, weak, in a list, or `*`) revalidates the directory URL.
+    for url in [&dir_url, &dir_no_slash, &file_url] {
+        for value in [etag.clone(), format!("W/{etag}"), format!("\"other\", {etag}"), "*".to_string()] {
+            let response = get(url, vec![Header::new(Header::_IF_NONE_MATCH, value.clone())]);
+            assert_eq!(304, response.status_code, "{url} If-None-Match: {value}");
+            assert_eq!(etag, etag_of(&response), "{url} 304 ETag");
+            assert_eq!(last_modified, header_value(&response, Header::_LAST_MODIFIED), "{url} 304 Last-Modified");
+        }
+        let stale = get(url, vec![Header::new(Header::_IF_NONE_MATCH, "\"stale\"".to_string())]);
+        assert_eq!(200, stale.status_code, "{url} stale If-None-Match");
+        assert_eq!(body.to_vec(), stale.content_range_list[0].body, "{url}");
+        let head_304 = head(url, vec![Header::new(Header::_IF_NONE_MATCH, etag.clone())]);
+        assert_eq!(304, head_304.status_code, "{url} HEAD If-None-Match");
+    }
+
+    // If-Modified-Since: the file's Last-Modified answers 304; an earlier date does not.
+    for url in [&dir_url, &dir_no_slash, &file_url] {
+        let response = get(url, vec![Header::new(Header::_IF_MODIFIED_SINCE, last_modified.clone())]);
+        assert_eq!(304, response.status_code, "{url} If-Modified-Since");
+        assert_eq!(etag, etag_of(&response), "{url} If-Modified-Since 304 ETag");
+        let earlier = get(url, vec![Header::new(Header::_IF_MODIFIED_SINCE, "Thu, 01 Jan 1970 00:00:00 GMT".to_string())]);
+        assert_eq!(200, earlier.status_code, "{url} earlier If-Modified-Since");
+        // If-None-Match decides when both are present (RFC 9110 §13.1.3).
+        let both = get(url, vec![
+            Header::new(Header::_IF_MODIFIED_SINCE, "Thu, 01 Jan 1970 00:00:00 GMT".to_string()),
+            Header::new(Header::_IF_NONE_MATCH, etag.clone()),
+        ]);
+        assert_eq!(304, both.status_code, "{url} If-None-Match wins");
+    }
+
+    // Range: a partial response of the index file, with the same validators as the file.
+    let direct_range = get(&file_url, vec![Header::new(Header::_RANGE, "bytes=0-9".to_string())]);
+    assert_eq!(206, direct_range.status_code);
+    assert_eq!(body[..10].to_vec(), direct_range.content_range_list[0].body);
+    for url in [&dir_url, &dir_no_slash] {
+        let response = get(url, vec![Header::new(Header::_RANGE, "bytes=0-9".to_string())]);
+        assert_eq!(206, response.status_code, "{url} Range");
+        assert_eq!(body[..10].to_vec(), response.content_range_list[0].body, "{url} Range body");
+        assert_eq!(
+            Some(format!("bytes 0-9/{}", body.len())),
+            crate::response::content_range_header_value(response.status_code, &response.content_range_list[0]),
+            "{url} Content-Range"
+        );
+        assert_eq!(etag, etag_of(&response), "{url} Range ETag");
+        assert_eq!(last_modified, header_value(&response, Header::_LAST_MODIFIED), "{url} Range Last-Modified");
+        // A current If-Range keeps the range, like a direct request.
+        let if_range = get(url, vec![
+            Header::new(Header::_RANGE, "bytes=0-9".to_string()),
+            Header::new(Header::_IF_RANGE, etag.clone()),
+        ]);
+        assert_eq!(206, if_range.status_code, "{url} Range + If-Range");
+        assert_eq!(body[..10].to_vec(), if_range.content_range_list[0].body, "{url} If-Range body");
+    }
+
+    // An unsatisfiable range still names the length.
+    let too_large = get(&dir_url, vec![Header::new(Header::_RANGE, "bytes=99999999-".to_string())]);
+    assert_eq!(416, too_large.status_code);
+    assert_eq!(format!("bytes */{}", body.len()), header_value(&too_large, Header::_CONTENT_RANGE));
+
+    // A compressed representation is the index file's too: same body, ETag and coding as the direct URL.
+    let gzip = Header::new(Header::_ACCEPT_ENCODING, "gzip".to_string());
+    let dir_gzip = get(&dir_url, vec![gzip.clone()]);
+    let file_gzip = get(&file_url, vec![gzip.clone()]);
+    assert_eq!(200, dir_gzip.status_code);
+    assert_eq!("gzip", header_value(&dir_gzip, Header::_CONTENT_ENCODING));
+    assert_eq!(header_value(&file_gzip, Header::_ETAG), header_value(&dir_gzip, Header::_ETAG));
+    assert_eq!(file_gzip.content_range_list[0].body, dir_gzip.content_range_list[0].body);
+    assert!(dir_gzip.content_range_list[0].body.len() < body.len(), "gzip shrinks the HTML");
+    assert_eq!(304, get(&dir_url, vec![gzip, Header::new(Header::_IF_NONE_MATCH, header_value(&dir_gzip, Header::_ETAG))]).status_code);
+}
+
+#[test]
+fn the_root_url_serves_index_html_with_the_files_validators_and_ranges() {
+    // Reads ./index.html (moved by app_index::file_retrieval under this lock).
+    let _g = crate::test_env::lock();
+    assert!(std::path::Path::new("index.html").is_file(), "run from the crate root, where ./index.html is the site's home page");
+    let body = std::fs::read("index.html").unwrap();
+    assert!(body.len() >= 10);
+    let get = |uri: &str, headers: Vec<Header>| default_app(METHOD.get, uri, headers);
+    let head = |uri: &str, headers: Vec<Header>| default_app(METHOD.head, uri, headers);
+
+    let direct = get("/index.html", vec![]);
+    assert_eq!(200, direct.status_code);
+    let etag = etag_of(&direct);
+    let last_modified = header_value(&direct, Header::_LAST_MODIFIED);
+
+    // GET and HEAD of "/" are the file's: same bytes, type, Cache-Control and validators.
+    for response in [get("/", vec![]), get("/index.html", vec![])] {
+        assert_eq!(200, response.status_code);
+        assert_eq!(body, response.content_range_list[0].body);
+        assert_eq!(crate::mime_type::MimeType::TEXT_HTML, response.content_range_list[0].content_type);
+        assert_eq!(etag, etag_of(&response));
+        assert_eq!(last_modified, header_value(&response, Header::_LAST_MODIFIED));
+        assert_eq!("no-cache", header_value(&response, Header::_CACHE_CONTROL));
+    }
+    let root_head = head("/", vec![]);
+    assert_eq!(200, root_head.status_code);
+    assert_eq!(etag, etag_of(&root_head));
+    assert_eq!(last_modified, header_value(&root_head, Header::_LAST_MODIFIED));
+
+    // The direct file request's ETag and Last-Modified revalidate "/".
+    let root_304 = get("/", vec![Header::new(Header::_IF_NONE_MATCH, etag.clone())]);
+    assert_eq!(304, root_304.status_code);
+    assert_eq!(etag, etag_of(&root_304));
+    assert_eq!(last_modified, header_value(&root_304, Header::_LAST_MODIFIED));
+    assert_eq!(200, get("/", vec![Header::new(Header::_IF_NONE_MATCH, "\"stale\"".to_string())]).status_code);
+    assert_eq!(304, head("/", vec![Header::new(Header::_IF_NONE_MATCH, etag.clone())]).status_code);
+    let root_ims = get("/", vec![Header::new(Header::_IF_MODIFIED_SINCE, last_modified.clone())]);
+    assert_eq!(304, root_ims.status_code);
+    assert_eq!(200, get("/", vec![Header::new(Header::_IF_MODIFIED_SINCE, "Thu, 01 Jan 1970 00:00:00 GMT".to_string())]).status_code);
+
+    // Range on "/" is the same partial response as on /index.html, validators included.
+    let direct_range = get("/index.html", vec![Header::new(Header::_RANGE, "bytes=0-9".to_string())]);
+    let root_range = get("/", vec![Header::new(Header::_RANGE, "bytes=0-9".to_string())]);
+    assert_eq!(206, root_range.status_code);
+    assert_eq!(direct_range.status_code, root_range.status_code);
+    assert_eq!(direct_range.content_range_list[0].body, root_range.content_range_list[0].body);
+    assert_eq!(body[..10].to_vec(), root_range.content_range_list[0].body);
+    assert_eq!(
+        Some(format!("bytes 0-9/{}", body.len())),
+        crate::response::content_range_header_value(root_range.status_code, &root_range.content_range_list[0])
+    );
+    assert_eq!(etag, etag_of(&root_range));
+    assert_eq!(last_modified, header_value(&root_range, Header::_LAST_MODIFIED));
+    let root_if_range = get("/", vec![
+        Header::new(Header::_RANGE, "bytes=0-9".to_string()),
+        Header::new(Header::_IF_RANGE, etag.clone()),
+    ]);
+    assert_eq!(206, root_if_range.status_code);
+    assert_eq!(body[..10].to_vec(), root_if_range.content_range_list[0].body);
+
+    // An App pinned to an explicit config applies it to "/" just as it does to "/index.html".
+    let pinned = crate::server_config::ServerConfig {
+        static_cache_control: "public, max-age=60".to_string(),
+        nanos_headers: true,
+        ..crate::server_config::ServerConfig::default()
+    };
+    for url in ["/", "/index.html"] {
+        let cached = via_app(&static_request(METHOD.get, url, vec![Header::new(Header::_IF_NONE_MATCH, etag.clone())]), pinned.clone());
+        assert_eq!(304, cached.status_code, "{url} with the pinned config");
+        assert_eq!("public, max-age=60", header_value(&cached, Header::_CACHE_CONTROL), "{url}");
+        assert!(cached.headers.iter().any(|h| h.name == Header::_LAST_MODIFIED_UNIX_EPOCH_NANOS), "{url} nanos");
+    }
+}
+
+#[test]
+fn ordinary_files_and_missing_paths_keep_their_behavior() {
+    // A plain file still revalidates and ranges as before.
+    let file = default_app(METHOD.get, "/static/test.txt", vec![]);
+    assert_eq!(200, file.status_code);
+    let etag = etag_of(&file);
+    let last_modified = header_value(&file, Header::_LAST_MODIFIED);
+    assert_eq!(304, default_app(METHOD.get, "/static/test.txt", vec![Header::new(Header::_IF_NONE_MATCH, etag)]).status_code);
+    assert_eq!(304, default_app(METHOD.head, "/static/test.txt", vec![Header::new(Header::_IF_MODIFIED_SINCE, last_modified)]).status_code);
+    let range = default_app(METHOD.get, "/static/test.txt", vec![Header::new(Header::_RANGE, "bytes=0-4".to_string())]);
+    assert_eq!(206, range.status_code);
+    assert_eq!(5, range.content_range_list[0].body.len());
+
+    // A missing path is still a 404.
+    assert_eq!(404, default_app(METHOD.get, "/rws-test-no-such-dir-63/", vec![]).status_code);
+    assert_eq!(404, default_app(METHOD.head, "/rws-test-no-such-file-63.txt", vec![]).status_code);
+
+    // A directory without an index.html still renders the listing.
+    let dir = crate::test_env::TempPath::new_in_cwd("dir_listing_still_rendered");
+    std::fs::create_dir(&*dir).unwrap();
+    std::fs::write(dir.join("entry.txt"), "x").unwrap();
+    let name = dir.file_name().unwrap().to_string_lossy().to_string();
+    let listing = default_app(METHOD.get, &format!("/{name}/"), vec![]);
+    assert_eq!(200, listing.status_code);
+    let html = String::from_utf8_lossy(&listing.content_range_list[0].body);
+    assert!(html.starts_with("<!DOCTYPE html>"), "still a directory listing");
+    assert!(html.contains("entry.txt"));
+}

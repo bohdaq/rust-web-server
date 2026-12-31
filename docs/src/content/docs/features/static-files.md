@@ -7,6 +7,11 @@ description: How rust-web-server serves files from disk, the default directory l
 
 Any file under the process's working directory is served automatically — no configuration, no routes to register. `StaticResourceController` handles range requests, sets `ETag` / `Last-Modified` headers, negotiates gzip, and streams files larger than 256 KiB without loading them fully into memory.
 
+A directory URL that serves an `index.html` — `/`, `/dir/`, or `/dir` — is
+that file for caching and ranges too: the same `ETag` / `Last-Modified`
+revalidate it to `304`, and `Range` (with `If-Range`) answers with the file's
+bytes, exactly as a direct request for the file does.
+
 ### Browser caching
 
 Static files are sent with `Cache-Control: no-cache` (since 18.0.0; it was
@@ -98,7 +103,7 @@ curl http://localhost:7878/index.html # same file, explicit path
 
 ## Directory listing
 
-**On by default.** A requested directory that has no `index.html` renders a directory listing page (`200 OK`) instead of falling through to `404 Not Found`. A directory that *does* have an `index.html` is served exactly as before — this only changes what happens for the previously-404 case.
+**On by default** (`--directory-listing=false`, `directory_listing = false` or `RWS_CONFIG_DIRECTORY_LISTING=false` turns it off). A requested directory that has no `index.html` renders a directory listing page (`200 OK`) instead of falling through to `404 Not Found`. A directory that *does* have an `index.html` is served exactly as before — this only changes what happens for the previously-404 case.
 
 ```bash
 mkdir -p www/reports && touch www/reports/q1.pdf www/reports/q2.pdf
@@ -170,7 +175,8 @@ For local development, before you have a built app to serve this way, see [Front
 
 ```bash
 # Build your React/Vue/etc. app, then serve its output directly:
-cd dist && RWS_CONFIG_SPA_FALLBACK=index.html rws
+cd dist && rws --spa-fallback=index.html
+# the same: RWS_CONFIG_SPA_FALLBACK=index.html rws, or spa_fallback = "index.html" in rws.config.toml
 ```
 
 ```bash

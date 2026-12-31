@@ -15,7 +15,7 @@ cross-cutting concern (auth, rate limits, caching, tracing, the reverse proxy) i
 `Middleware` added with `app.wrap(layer)`.
 
 Use it as:
-- **a static file server** — `brew install bohdaq/tap/rws && rws`, `cargo binstall rust-web-server`, or `docker run -p 7878:7878 bohdaq/rws`
+- **a static file server** — `brew tap bohdaq/tap && brew trust bohdaq/tap && brew install bohdaq/tap/rws && rws`, `cargo binstall rust-web-server`, or `docker run -p 7878:7878 bohdaq/rws`
 - **a config-driven proxy** — `[[route]]` / `[[upstream]]` in `rws.config.toml`, no code
 - **automatic HTTPS** — an `[acme]` section with `domains = [...]`
 - **a library** — `cargo add rust-web-server`
@@ -41,9 +41,11 @@ Linux and macOS. Checks the release checksum, installs to `/usr/local/bin` or `~
 :::
 :::tab[Homebrew]
 ```bash
+brew tap bohdaq/tap
+brew trust bohdaq/tap
 brew install bohdaq/tap/rws
 ```
-macOS and Linux, x86_64 and arm64.
+macOS and Linux, x86_64 and arm64. Homebrew 6 and older: `brew install bohdaq/tap/rws` alone; [from the old tap](/getting-started/installation/#homebrew).
 :::
 :::tab[Cargo]
 ```bash
@@ -795,12 +797,38 @@ Every release ships prebuilt binaries, so no Rust toolchain is needed:
 | Method | Command | Platforms |
 |---|---|---|
 | Install script | `curl -fsSL https://rws8.tech/install.sh \| sh` (`sh -s -- --version 18.8.3 --dir ~/bin` to pin a release or a directory) — downloads the release archive, checks its `.sha256` and installs to `/usr/local/bin`, else `~/.local/bin` (since 18.8.4) | Linux (x86_64, arm64), macOS (Apple Silicon, Intel) |
-| Homebrew | `brew install bohdaq/tap/rws` | macOS (Apple Silicon, Intel), Linux (x86_64, arm64) |
+| Homebrew | `brew tap bohdaq/tap`, `brew trust bohdaq/tap`, `brew install bohdaq/tap/rws` — [Homebrew](#homebrew) | macOS (Apple Silicon, Intel), Linux (x86_64, arm64) |
 | cargo-binstall | `cargo binstall rust-web-server` | everything below, without compiling |
 | apt / dnf | `sudo apt install rws`, `sudo dnf install rws` after adding the repository — [systemd: install from a package](/deployment/systemd/#install-from-a-package); installs and starts the `rws` service (since 18.2.0) | Debian, Ubuntu, Fedora, RHEL and derivatives (x86_64, arm64) |
 | Docker | `docker run -p 7878:7878 -v "$PWD:/srv" bohdaq/rws` (also `ghcr.io/bohdaq/rws`) | linux/amd64, linux/arm64 |
 | Download | [GitHub Releases](https://github.com/bohdaq/rust-web-server/releases/latest) | `x86_64`/`aarch64-unknown-linux-musl`, `x86_64`/`aarch64-apple-darwin`, `x86_64-pc-windows-msvc` |
 | From source | `cargo install rust-web-server` | anywhere Rust 1.99+ runs |
+
+### Homebrew
+
+Homebrew 7 installs from a third-party tap only after you add the tap and
+trust it, so the install is three commands:
+
+<!-- homebrew-install: run in this order by ci/e2e/homebrew.sh -->
+```bash
+brew tap bohdaq/tap
+brew trust bohdaq/tap
+brew install bohdaq/tap/rws
+```
+
+Homebrew 6 and older has no `brew trust`: there `brew install bohdaq/tap/rws` alone taps and installs.
+`brew upgrade rws` updates it after a release.
+
+**Installed from the old `bohdaq/rust-web-server` tap?** That tap stopped
+getting releases; Homebrew 7 refuses to load it ("untrusted tap") and won't
+install the same formula name from two taps. Remove it first, then run the
+three commands above:
+
+<!-- homebrew-migrate: run before the install by ci/e2e/homebrew.sh -->
+```bash
+brew uninstall rws
+brew untap bohdaq/rust-web-server
+```
 
 On Windows, `rws.exe` also runs as a Windows service — see [Windows](/deployment/windows/).
 
@@ -2143,19 +2171,19 @@ order.
 | `RWS_CONFIG_CLIENT_IP` | `forwarded` | `forwarded` / `peer` | Which address is the client: behind a `trusted_proxies` peer, the first untrusted address from the right of `X-Forwarded-For` (or `Forwarded: for=`); `peer` keeps the TCP peer. Rate limits, IP filters, the blocklist, WAF, `ip_hash` and logs use it (since 18.27.0). See [The client address](/proxy/reverse-proxy/#the-client-address). |
 | `RWS_CONFIG_METRICS_ALLOW` | loopback + private ranges | list of addresses / CIDR | Clients `GET /metrics` answers (the client as [`client_ip`](/proxy/reverse-proxy/#the-client-address) sees it); others get `404` (since 18.27.0). `*` everyone, `none` no one. |
 | `RWS_CONFIG_SHUTDOWN_DELAY_SECS` | `5` | seconds | On SIGTERM, `/readyz` answers `503` at once but rws keeps accepting this long before it drains, so a load balancer takes it out of rotation first; `0` drains at once (since 18.27.0). See [Graceful shutdown](/deployment/kubernetes/#graceful-shutdown). |
-| `RWS_CONFIG_SHUTDOWN_TIMEOUT_SECS` | `25` | seconds | After the delay and the listeners closing, how long rws waits for requests whose handlers are still running before it exits (since 18.35.0). See [Graceful shutdown](/deployment/kubernetes/#graceful-shutdown). |
+| `RWS_CONFIG_SHUTDOWN_TIMEOUT_SECS` | `25` | seconds | After the delay and the listeners closing, how long rws waits for requests still in flight — until their responses are completely sent, downloads included (18.41.0) — before it exits (since 18.35.0). See [Graceful shutdown](/deployment/kubernetes/#graceful-shutdown). |
 | `RWS_CONFIG_FORWARDED_HEADER` | `add` | string | Proxied requests carry RFC 7239 `Forwarded` beside `X-Forwarded-*` (since 18.20.0); `off` leaves it out and passes the client's through. |
 | `RWS_CONFIG_TLS_CLIENT_CRL_FILE` | (empty) | paths | Certificate revocation lists for client certificates (mTLS), PEM or DER, comma-separated; revoked certificates fail the handshake (since 18.20.0). See [mTLS](/features/mtls/#revoked-certificates-crls). |
 | `RWS_CONFIG_TLS_CLIENT_CRL_STRICT` | `false` | boolean | Refuse a CRL past its `nextUpdate` and certificates no CRL covers. |
 | `RWS_CONFIG_COMPRESSION_DICTIONARIES` | (empty) | string | Comma-separated URL patterns (`/js/app.*.js`) of static files offered as compression dictionaries; later versions go out as `dcz` / `dcb` deltas (since 18.12.0). See [Dictionary compression](/features/compression/#dictionary-compression). |
 | `RWS_CONFIG_EARLY_HINTS_HTTP1` | `false` | boolean | Also send `103 Early Hints` to HTTP/1.1 clients (since 18.12.0). HTTP/2 and HTTP/3 always get them; see [Early Hints](/features/early-hints/). |
-| `RWS_CONFIG_DIRECTORY_LISTING` | `true` | boolean | List a directory that has no `index.html` (since 18.8.4). `false` answers `404 Not Found` instead; directories with an `index.html` and files are unaffected. |
+| `RWS_CONFIG_DIRECTORY_LISTING` | `true` | boolean | List a directory that has no `index.html` (since 18.8.4). `false` answers `404 Not Found` instead; directories with an `index.html` and files are unaffected. Flag: `--directory-listing` (18.41.0). |
 | `RWS_CONFIG_CLIENT_HINTS` | `false` | boolean | Send `Accept-CH`, `Critical-CH` and the client hints in `Vary` on every response (always on before 18.0.0). Off by default: they add ~700 bytes to every response, and `Critical-CH` makes Chromium retry a request that arrived without the hints. |
 | `RWS_CONFIG_MAX_BODY_SIZE_IN_BYTES` | `0` | integer | Maximum accepted request body size in bytes. `0` means unlimited. When set, a request whose `Content-Length` exceeds this is rejected with `413 Payload Too Large` before any body bytes are read, and the connection is closed. Applies to HTTP/1.1, HTTP/2, and HTTP/3. |
 | `RWS_CONFIG_CSP` | unset | string | `Content-Security-Policy` header value, sent on every response. Unset: `default-src 'self'` with `RWS_CONFIG_SECURITY_HEADERS=true`, otherwise no header (18.0.0; was always `default-src 'self'`). An empty value suppresses the header. |
 | `RWS_CONFIG_SECURITY_HEADERS` | `false` | boolean | Send `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(), microphone=(), camera=()` and the default CSP on every response (always sent before 18.0.0). `X-Content-Type-Options: nosniff` is always sent. |
 | `RWS_CONFIG_NANOS_HEADERS` | `false` | boolean | Send `Date-Unix-Epoch-Nanos` on every response and `Last-Modified-Unix-Epoch-Nanos` on static files (always sent before 18.0.0). |
-| `RWS_CONFIG_SPA_FALLBACK` | `` (empty) | path | File (e.g. `index.html`) served for a `GET`/`HEAD` that matches no file or directory, instead of `404` — for client-side routers. Paths whose last segment contains a `.` still get `404`. Empty disables it. |
+| `RWS_CONFIG_SPA_FALLBACK` | `` (empty) | path | File (e.g. `index.html`) served for a `GET`/`HEAD` that matches no file or directory, instead of `404` — for client-side routers. Paths whose last segment contains a `.` still get `404`. Empty disables it. Flag: `--spa-fallback` (18.41.0). |
 | `RWS_CONFIG_SPA_FALLBACK_EXCLUDE_PREFIXES` | `` (empty) | string | Comma-separated path prefixes (e.g. `/api,/healthz`) that never get the SPA fallback. |
 | `RWS_CONFIG_SPA_FALLBACK_ROUTES` | `` (empty) | string | SPA fallbacks per path prefix, comma-separated `prefix=file` pairs (e.g. `/cloud=cloud/index.html,/admin=admin/index.html`). The longest matching prefix wins; other paths use `RWS_CONFIG_SPA_FALLBACK`. See [Static files](/features/static-files/#several-apps-on-one-server). |
 | `RWS_CONFIG_FILE` | `rws.config.toml` | path | Config file to load (settings and proxy routes) instead of `./rws.config.toml`. |
@@ -2779,7 +2807,7 @@ forwarded_header        = "add"      # RWS_CONFIG_FORWARDED_HEADER: RFC 7239 For
 trusted_proxies         = ["10.0.0.0/8"]  # RWS_CONFIG_TRUSTED_PROXIES: whose X-Forwarded-*/Forwarded to believe (default: loopback + private ranges)
 client_ip               = "forwarded"     # RWS_CONFIG_CLIENT_IP: the client behind a trusted proxy (default) or "peer"
 shutdown_delay_secs     = 5               # RWS_CONFIG_SHUTDOWN_DELAY_SECS: on SIGTERM, not ready but still serving this long before draining
-shutdown_timeout_secs   = 25              # RWS_CONFIG_SHUTDOWN_TIMEOUT_SECS: then wait at most this long for handlers still running
+shutdown_timeout_secs   = 25              # RWS_CONFIG_SHUTDOWN_TIMEOUT_SECS: then wait at most this long for requests still in flight (responses being sent included)
 metrics_allow           = ["10.0.0.0/8"]  # RWS_CONFIG_METRICS_ALLOW: who GET /metrics answers (default: loopback + private ranges); "*" anyone
 tls_client_crl_file     = "/etc/rws/clients.crl.pem"  # RWS_CONFIG_TLS_CLIENT_CRL_FILE: revoked client certificates (PEM or DER, comma-separated)
 tls_client_crl_strict   = false      # RWS_CONFIG_TLS_CLIENT_CRL_STRICT: refuse stale CRLs and certificates no CRL covers
@@ -3376,6 +3404,10 @@ rws --tls-cert-file=cert.pem --tls-key-file=key.pem
 | Flag | Short | Type | Default | Maps to |
 |------|-------|------|---------|---------|
 | `--http-redirect-port=<n>` | — | integer | `` (empty) | `RWS_CONFIG_HTTP_REDIRECT_PORT` |
+| `--tls=internal` | — | string | `` (empty) | `RWS_CONFIG_TLS` |
+
+`--tls=internal` serves HTTPS with a certificate from rws's own local CA for
+development — see [Local HTTPS](/features/https-tls/).
 
 :::note[mTLS]
 `RWS_CONFIG_TLS_CLIENT_CA_FILE` has no CLI flag. Set it via the environment
@@ -3397,9 +3429,47 @@ Long form only (`acme` feature). See [Automatic HTTPS](/features/acme/).
 | `--acme-cert-path=<path>` | path | `` (empty) | `RWS_CONFIG_ACME_CERT_PATH` |
 | `--acme-key-path=<path>` | path | `` (empty) | `RWS_CONFIG_ACME_KEY_PATH` |
 | `--acme-profile=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_PROFILE` |
+| `--acme-challenge=<type>` | string | `http-01` | `RWS_CONFIG_ACME_CHALLENGE` |
+| `--acme-dns-provider=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_PROVIDER` |
+| `--acme-dns-server=<host[:port]>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_SERVER` |
+| `--acme-dns-zone=<zone>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_ZONE` |
+| `--acme-dns-tsig-key=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_TSIG_KEY` |
+| `--acme-dns-tsig-algorithm=<alg>` | string | `hmac-sha256` | `RWS_CONFIG_ACME_DNS_TSIG_ALGORITHM` |
+| `--acme-dns-exec=<program>` | path | `` (empty) | `RWS_CONFIG_ACME_DNS_EXEC` |
+| `--acme-dns-propagation-secs=<n>` | integer | `120` | `RWS_CONFIG_ACME_DNS_PROPAGATION_SECS` |
+| `--acme-dns-api-url=<url>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_API_URL` |
+| `--acme-dns-zone-id=<id>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_ZONE_ID` |
+| `--acme-redis=<host:port>` | string | `` (empty) | `RWS_CONFIG_ACME_REDIS` |
+| `--acme-redis-prefix=<prefix>` | string | `rws:acme` | `RWS_CONFIG_ACME_REDIS_PREFIX` |
+| `--acme-on-demand=<bool>` | bool | `false` | `RWS_CONFIG_ACME_ON_DEMAND` |
+| `--acme-on-demand-ask=<url>` | string | `` (empty) | `RWS_CONFIG_ACME_ON_DEMAND_ASK` |
 
-Settings not listed on this page have no flag; set them through the
-environment or `rws.config.toml`.
+Secrets (`RWS_CONFIG_ACME_DNS_TSIG_SECRET`, `RWS_CONFIG_ACME_DNS_API_TOKEN`)
+have no flag, so they don't end up in the process list.
+
+## Static files
+
+| Flag | Type | Default | Maps to |
+|------|------|---------|---------|
+| `--spa-fallback=<file>` | path | `` (empty) | `RWS_CONFIG_SPA_FALLBACK` |
+| `--directory-listing=<bool>` | bool | `true` | `RWS_CONFIG_DIRECTORY_LISTING` |
+
+`--spa-fallback=index.html` serves `index.html` for paths that match no file,
+so a single-page app's deep links load (since 18.41.0). `--directory-listing=false`
+answers `404` for a directory without an `index.html` instead of listing it.
+The rest of the SPA settings (`spa_fallback_routes`,
+`spa_fallback_exclude_prefixes`) have no flag — see
+[Static files](/features/static-files/).
+
+```bash
+cd dist && rws --spa-fallback=index.html --directory-listing=false
+```
+
+## Settings without a flag
+
+Most settings have no flag: set them in `rws.config.toml` or as `RWS_CONFIG_*`
+environment variables — [Environment variables](/configuration/env-vars/) lists
+every one. `rws --help` and an unknown-argument error say so too.
 
 ## CORS
 
@@ -3429,7 +3499,7 @@ rws \
 ```
 
 :::caution[allow-all takes precedence]
-When `--cors-allow-all=true` (the default), the specific `--cors-allow-origins`,
+When `--cors-allow-all=true`, the specific `--cors-allow-origins`,
 `--cors-allow-methods`, and `--cors-allow-headers` flags are ignored. Set
 `--cors-allow-all=false` to activate fine-grained CORS control.
 :::
@@ -3487,63 +3557,9 @@ rws --port=9090
 
 ## Full flag reference
 
-```
-rws [OPTIONS]
-
-OPTIONS:
-  -i, --ip=<addr>
-        IP address to bind (default: 0.0.0.0)
-
-  -p, --port=<n>
-        TCP port to listen on (default: 7878)
-
-  -t, --thread-count=<n>
-        Worker thread pool size (http1 build only; default: 200)
-
-  -r, --request-allocation-size-in-bytes=<n>
-        Read buffer size per request in bytes (default: 10000)
-
-  -s, --tls-cert-file=<path>
-        Path to PEM certificate chain; enables TLS when set
-
-  -k, --tls-key-file=<path>
-        Path to PEM private key; enables TLS when set
-
-  -a, --cors-allow-all=<bool>
-        Allow all CORS origins (default: true)
-
-  -o, --cors-allow-origins=<list>
-        Comma-separated allowed origins
-
-  -m, --cors-allow-methods=<list>
-        Comma-separated allowed HTTP methods
-
-  -h, --cors-allow-headers=<list>
-        Comma-separated allowed request headers (lowercase)
-
-  -c, --cors-allow-credentials=<bool>
-        Allow credentials in CORS requests
-
-  -e, --cors-expose-headers=<list>
-        Comma-separated response headers exposed to the browser (lowercase)
-
-  -g, --cors-max-age=<seconds>
-        Preflight cache duration in seconds (default: 86400)
-
-      --http-redirect-port=<n>
-        Plain-HTTP port that 301-redirects to HTTPS (and answers ACME HTTP-01)
-
-      --acme-domains, --acme-email, --acme-staging, --acme-directory,
-      --acme-ca-file, --acme-challenge-port, --acme-cert-path, --acme-key-path,
-      --acme-profile
-        ACME settings (see above)
-
-  -V, --version          Print the version and exit
-      --help             Print usage and exit
-      --check[=<file>]   Validate the configuration and exit (--format=json for JSON)
-      --windows-service=<dir>
-                         (Windows) Run as a service serving <dir>
-```
+`rws --help` prints every flag with its environment variable and a one-line
+description, grouped as above. The tables on this page list the same flags;
+a test (`cli_args_page_lists_every_flag`) fails when the two differ.
 
 ---
 
@@ -7875,6 +7891,11 @@ With client hints on, the `Vary` response header includes the full list of hints
 
 Any file under the process's working directory is served automatically — no configuration, no routes to register. `StaticResourceController` handles range requests, sets `ETag` / `Last-Modified` headers, negotiates gzip, and streams files larger than 256 KiB without loading them fully into memory.
 
+A directory URL that serves an `index.html` — `/`, `/dir/`, or `/dir` — is
+that file for caching and ranges too: the same `ETag` / `Last-Modified`
+revalidate it to `304`, and `Range` (with `If-Range`) answers with the file's
+bytes, exactly as a direct request for the file does.
+
 ### Browser caching
 
 Static files are sent with `Cache-Control: no-cache` (since 18.0.0; it was
@@ -7966,7 +7987,7 @@ curl http://localhost:7878/index.html # same file, explicit path
 
 ## Directory listing
 
-**On by default.** A requested directory that has no `index.html` renders a directory listing page (`200 OK`) instead of falling through to `404 Not Found`. A directory that *does* have an `index.html` is served exactly as before — this only changes what happens for the previously-404 case.
+**On by default** (`--directory-listing=false`, `directory_listing = false` or `RWS_CONFIG_DIRECTORY_LISTING=false` turns it off). A requested directory that has no `index.html` renders a directory listing page (`200 OK`) instead of falling through to `404 Not Found`. A directory that *does* have an `index.html` is served exactly as before — this only changes what happens for the previously-404 case.
 
 ```bash
 mkdir -p www/reports && touch www/reports/q1.pdf www/reports/q2.pdf
@@ -8038,7 +8059,8 @@ For local development, before you have a built app to serve this way, see [Front
 
 ```bash
 # Build your React/Vue/etc. app, then serve its output directly:
-cd dist && RWS_CONFIG_SPA_FALLBACK=index.html rws
+cd dist && rws --spa-fallback=index.html
+# the same: RWS_CONFIG_SPA_FALLBACK=index.html rws, or spa_fallback = "index.html" in rws.config.toml
 ```
 
 ```bash
@@ -8760,13 +8782,14 @@ request to the HTTPS port with a `301` response.
 
 ## Alt-Svc advertisement
 
-HTTP/1.1 TLS responses include an `Alt-Svc` header so clients learn that a
+Responses over TLS include an `Alt-Svc` header so clients learn that a
 faster protocol is available:
 
-- HTTP/3 build: `Alt-Svc: h3=":7878"`
-- HTTP/2-only build: `Alt-Svc: h2=":7878"`
-
-Browsers that support HTTP/3 will upgrade automatically on subsequent requests.
+- HTTP/3 build, while the QUIC listener is up: `Alt-Svc: h3=":7878"` on
+  HTTP/2 and HTTP/1.1 responses — the only way a browser that started on
+  HTTP/2 finds HTTP/3 ([details](/features/http3-quic/#alt-svc-advertisement))
+- HTTP/2-only build (or no QUIC listener): `Alt-Svc: h2=":7878"` on
+  HTTP/1.1 responses
 
 ## TLS tunnels: other services behind 443
 
@@ -8877,6 +8900,12 @@ IPv6 is handled: when a domain has an AAAA record, Let's Encrypt validates
 over IPv6, so the challenge and redirect listeners accept both IPv4 and IPv6.
 
 ## How it works
+
+The startup banner already shows the site's address, e.g.
+`Server is up and running at: https://demo.example.com` for
+`domains = ["demo.example.com"]` on port 443: the first domain that isn't a
+`*.` wildcard, `https`, and no port when it is 443 (since 18.41.0; before, it
+printed `http://localhost:443`, because it came before the certificate).
 
 1. **Startup.** If no certificate exists, or it is due for renewal (see 4),
    `rws` runs the ACME flow before opening the HTTPS
@@ -9657,7 +9686,9 @@ Alt-Svc: h2=":7878"
 ```
 
 This tells HTTP/1.1 clients that HTTP/2 is available on the same port. With
-the default `http3` build the header advertises `h3` instead.
+the default `http3` build, HTTP/2 and HTTP/1.1 responses advertise `h3`
+instead while the QUIC listener is up — see
+[HTTP/3: Alt-Svc advertisement](/features/http3-quic/#alt-svc-advertisement).
 
 ## HTTP/2 reverse proxy
 
@@ -9773,16 +9804,24 @@ via `connection.sni_hostname` work the same way for HTTP/3 as for HTTP/2.
 
 ## Alt-Svc advertisement
 
-HTTP/1.1 TLS responses include:
+While the QUIC listener is accepting, HTTP/2 and HTTP/1.1 responses over TLS
+include:
 
 ```
 Alt-Svc: h3=":7878"
 ```
 
 This header tells clients — including browsers — that HTTP/3 is available on
-the same port number over UDP. No client configuration is required; browsers
-such as Chrome and Firefox will upgrade to HTTP/3 automatically on subsequent
-requests after seeing this header.
+the same port number over UDP. Browsers open the first connection with HTTP/2
+(through ALPN) and learn about HTTP/3 only from this header on those responses,
+so Chrome and Firefox move to HTTP/3 on later connections once they have seen
+it; no client configuration is needed. (Before 18.41.0 only HTTP/1.1 responses
+carried it, so browsers stayed on HTTP/2.)
+
+It is sent only once the UDP port is bound: if `run_quic` can't bind it, or
+after it shuts down, HTTP/2 responses carry no `Alt-Svc` and HTTP/1.1
+responses advertise `h2` instead. Cleartext (h2c and plain HTTP/1.1)
+responses never carry it.
 
 ## Forbidden headers
 
@@ -23748,8 +23787,10 @@ When Kubernetes sends `SIGTERM`, the server:
 1. Clears `SERVER_READY` — `/readyz` begins returning `503`, Kubernetes stops sending new traffic.
 2. Keeps accepting for `shutdown_delay_secs` (default 5, since 18.27.0): endpoint removal reaches kube-proxy and ingress controllers a moment after the pod is told to stop, and until then they still send it requests. Before 18.27 rws stopped accepting at once and those got a `502`/`503` from the load balancer.
 3. Stops accepting new TCP connections.
-4. Waits for the requests whose handlers are still running, at most `shutdown_timeout_secs` (default 25, since 18.35.0; `RWS_CONFIG_SHUTDOWN_TIMEOUT_SECS`) — the thread pool's drain on `http1`. Before 18.35 the async servers returned at once and a handler still running was cut off when the process exited. Idle keep-alive connections don't hold it up.
+4. Waits for the requests still in flight, at most `shutdown_timeout_secs` (default 25, since 18.35.0; `RWS_CONFIG_SHUTDOWN_TIMEOUT_SECS`). A request counts until its response has been completely sent, on HTTP/1.1, HTTP/2 and HTTP/3: a large download or a streamed response finishes too. Before 18.35 the async servers returned at once and a handler still running was cut off when the process exited; before 18.41 only running handlers were waited for, so a static download still being sent was cut off when the delay ended. Idle keep-alive connections don't hold it up; on `http1` an open one gets `Connection: close` with its next response.
 5. Exits cleanly.
+
+The `http1`-only build (no async runtime) does the same since 18.41.0; before, SIGTERM killed it at once (exit status 143) and only Ctrl+C was graceful. On every build SIGHUP reloads the configuration rather than stopping the server.
 
 Ctrl+C (SIGINT) skips the delay and the wait. Set `terminationGracePeriodSeconds` to at least the delay plus the timeout (`30` with the defaults) to give in-flight requests time to complete before Kubernetes sends `SIGKILL`.
 
@@ -27442,6 +27483,19 @@ Set `RWS_CONFIG_LOG_FORMAT=combined` (or `log_format = "combined"` in
 `rws.config.toml`); `off` disables the access log. JSON is the default. Lines
 are buffered and written within 100 ms — see
 [Observability](/deployment/observability/).
+
+### Connections a client ends aren't errors
+
+A client that hangs up during the TLS handshake (port scanners, probes that
+only read the certificate, browsers cancelling a speculative connection) and
+an HTTP/3 client closing its connection after its requests are normal, so rws
+doesn't print them (since 18.41.0; they used to appear as `TLS handshake
+failed: Connection reset by peer` and `H3 stream accept error: … closed
+abruptly in the absence of any error`). Run with `--verbose` to see them.
+Hung-up handshakes still count in `rws_tls_handshake_failures_total`
+([Metrics](/features/metrics/)). A refused handshake (no shared protocol or
+cipher, a bad client certificate under mTLS) or an HTTP/3 connection closed
+with an error code is still printed, with the client's address.
 
 ### Scraping metrics
 

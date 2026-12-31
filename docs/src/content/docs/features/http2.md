@@ -92,7 +92,9 @@ Alt-Svc: h2=":7878"
 ```
 
 This tells HTTP/1.1 clients that HTTP/2 is available on the same port. With
-the default `http3` build the header advertises `h3` instead.
+the default `http3` build, HTTP/2 and HTTP/1.1 responses advertise `h3`
+instead while the QUIC listener is up — see
+[HTTP/3: Alt-Svc advertisement](/features/http3-quic/#alt-svc-advertisement).
 
 ## HTTP/2 reverse proxy
 

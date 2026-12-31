@@ -67,8 +67,10 @@ pub static ERRORS_TOTAL: AtomicU64 = AtomicU64::new(0);
 /// Number of currently open TCP/QUIC connections.
 pub static ACTIVE_CONNECTIONS: AtomicI64 = AtomicI64::new(0);
 
-/// Requests whose handler is running (18.35.0): what a graceful shutdown
-/// waits for (`server::drain_requests`).
+/// Requests being handled (18.35.0): from the parsed request until its
+/// response is completely written — `sendfile` and streamed bodies included
+/// (#75) — on HTTP/1.1, HTTP/2 and HTTP/3. What a graceful shutdown waits for
+/// (`server::drain_requests`).
 pub static REQUESTS_IN_FLIGHT: AtomicI64 = AtomicI64::new(0);
 
 /// Counts one request in [`REQUESTS_IN_FLIGHT`] until dropped.

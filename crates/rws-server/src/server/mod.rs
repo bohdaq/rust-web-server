@@ -59,8 +59,12 @@ pub(crate) mod body_pump;
 pub(crate) mod sendfile;
 #[cfg(feature = "http2")]
 pub mod per_core;
+#[cfg(feature = "http2")]
+#[doc(hidden)]
+pub mod alt_svc;
 #[doc(hidden)]
 pub mod framing;
+pub(crate) mod sync_shutdown;
 pub mod proxy_protocol;
 pub mod tls_tunnel;
 
@@ -480,8 +484,13 @@ impl Server {
                 }
             }
 
-            let keep_alive = framing::keep_alive(&request);
+            // After the accept loop has stopped, a connection closes after
+            // this response rather than wait for another request.
+            let keep_alive = framing::keep_alive(&request) && !sync_shutdown::stopping();
 
+            // Counted until the response is written: a graceful shutdown
+            // waits for it (`sync_shutdown::drain`).
+            let _in_flight = crate::metrics::InFlight::start();
             let started = std::time::Instant::now();
             // The handler runs on this thread, which owns the socket: its
             // `103`s are written once it returns, before the response.
@@ -770,13 +779,7 @@ impl Server {
 
         let bind_addr = [ip_readable, SYMBOL.colon.to_string(), port.to_string()].join(SYMBOL.empty_string);
 
-        #[cfg(feature = "http2")]
-        let protocol = {
-            let cert = std::env::var(crate::entry_point::Config::RWS_CONFIG_TLS_CERT_FILE).unwrap_or_default();
-            if cert.is_empty() { "http" } else { "https" }
-        };
-        #[cfg(not(feature = "http2"))]
-        let protocol = "http";
+        let protocol = if tls_expected() { "https" } else { "http" };
 
         crate::entry_point::note(&format!("Setting up {}://{}...", protocol, bind_addr));
 
@@ -808,35 +811,46 @@ impl Server {
 
     /// Accepts TCP connections in a loop and dispatches each to the thread pool.
     ///
-    /// When built with the `http1` feature, Ctrl+C and SIGTERM stop the accept
-    /// loop gracefully: `SERVER_READY` is cleared and the pool drains all
-    /// in-flight connections before returning.
+    /// When built with the `http1` feature, SIGTERM and SIGINT (Ctrl+C) stop
+    /// the server gracefully, as in the async builds (since 18.41.0 for
+    /// SIGTERM): after a SIGTERM `/readyz` answers `503` at once while the loop
+    /// keeps accepting for `shutdown_delay_secs`; then it stops accepting and
+    /// waits up to `shutdown_timeout_secs` for handlers that are still running
+    /// before returning. SIGINT skips the delay and the wait. Idle keep-alive
+    /// connections don't hold it up; open ones get `Connection: close` on
+    /// their next response. SIGHUP reloads the configuration.
     ///
     /// For TLS/HTTP2/HTTP3 use [`Server::run_tls`].
     pub fn run(listener: TcpListener,
                pool: ThreadPool,
                app: impl Application + Send + 'static + Clone) {
-        mark_serving();
         #[cfg(feature = "http1")]
         {
-            use std::sync::Arc;
-            use std::sync::atomic::{AtomicBool, Ordering};
+            use std::sync::atomic::Ordering;
+            use sync_shutdown::{Shutdown, Signal, Step};
 
-            let shutdown = Arc::new(AtomicBool::new(false));
-            let s = shutdown.clone();
-            if let Err(e) = ctrlc::set_handler(move || {
-                s.store(true, Ordering::SeqCst);
-            }) {
-                eprintln!("unable to install signal handler: {}", e);
-            }
+            // Handlers first: a SIGTERM that arrives once `/readyz` says 200
+            // must find them in place.
+            sync_shutdown::install();
             crate::config_reload::install_sighup_handler();
+            mark_serving();
             if let Err(e) = listener.set_nonblocking(true) {
                 eprintln!("unable to set non-blocking listener: {}", e);
             }
 
-            loop {
-                if shutdown.load(Ordering::SeqCst) {
-                    break;
+            let config = crate::server_config::ServerConfig::current();
+            let mut shutdown = Shutdown::new(Duration::from_secs(config.shutdown_delay_secs));
+            let timeout = Duration::from_secs(config.shutdown_timeout_secs);
+            let stopped_by = loop {
+                match shutdown.step(sync_shutdown::received(), std::time::Instant::now()) {
+                    Step::Serve => {}
+                    Step::NotReady(delay) => {
+                        crate::metrics::SERVER_READY.store(false, Ordering::SeqCst);
+                        #[cfg(unix)]
+                        crate::systemd::stopping();
+                        println!("SIGTERM: not ready; draining in {} s (shutdown_delay_secs)", delay.as_secs());
+                    }
+                    Step::Stop(signal) => break Some(signal),
                 }
                 if crate::config_reload::RELOAD_REQUESTED
                     .compare_exchange(true, false, Ordering::SeqCst, Ordering::Relaxed)
@@ -846,6 +860,8 @@ impl Server {
                 }
                 match listener.accept() {
                     Ok((stream, peer_addr)) => {
+                        // The listener is non-blocking; connections must not be.
+                        let _ = stream.set_nonblocking(false);
                         Server::dispatch_connection(stream, peer_addr, &pool, app.clone());
                     }
                     Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -853,21 +869,36 @@ impl Server {
                     }
                     Err(e) => {
                         eprintln!("accept error: {}", e);
-                        break;
+                        break None;
                     }
                 }
-            }
+            };
 
-            crate::metrics::SERVER_READY.store(false, std::sync::atomic::Ordering::SeqCst);
+            drop(listener);
+            sync_shutdown::set_stopping();
+            crate::metrics::SERVER_READY.store(false, Ordering::SeqCst);
             #[cfg(unix)]
             crate::systemd::stopping();
-            println!("Shutting down — waiting for in-flight connections to finish");
-            pool.join();
+            match stopped_by {
+                Some(Signal::Interrupt) => println!("\nShutting down gracefully (SIGINT)."),
+                Some(Signal::Terminate) => {
+                    println!("\nShutting down gracefully (SIGTERM).");
+                    sync_shutdown::drain(timeout);
+                }
+                None => {
+                    sync_shutdown::drain(timeout);
+                }
+            }
+            // Not `pool.join()`: a worker waiting on an idle keep-alive
+            // connection would hold the exit up for its 30 s read timeout.
+            // Dropping the pool detaches its workers; they end with the process.
+            drop(pool);
             println!("Server stopped");
         }
 
         #[cfg(not(feature = "http1"))]
         {
+            mark_serving();
             for boxed_stream in listener.incoming() {
                 match boxed_stream {
                     Err(e) => {
@@ -1043,9 +1074,19 @@ pub async fn serve_tls_connection(
     };
     match handshake.await {
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {} // client never finished the handshake
+        // A client that hangs up mid-handshake — a port scanner, a probe
+        // reading only the certificate, a browser cancelling a speculative
+        // connection — is not a server error (#70): counted, printed only
+        // with --verbose.
+        Err(e) if client_hung_up(&e) => {
+            crate::metrics::tls::record_handshake_failure();
+            if crate::entry_point::verbose() {
+                eprintln!("TLS handshake from {peer_addr} ended by the client: {e}");
+            }
+        }
         Err(e) => {
             crate::metrics::tls::record_handshake_failure();
-            eprintln!("TLS handshake failed: {}", e)
+            eprintln!("TLS handshake with {peer_addr} failed: {}", e)
         }
         Ok(tls_stream) => {
             let server_conn = tls_stream.get_ref().1;
@@ -1748,6 +1789,8 @@ impl Server {
         };
 
         println!("Listening for QUIC/HTTP3 on UDP {}:{}", server_ip, server_port);
+        // HTTP/1.1 and HTTP/2 responses over TLS advertise it from here on (#77).
+        alt_svc::note_h3_listening(endpoint.local_addr().map(|a| a.port()).unwrap_or(server_port as u16));
 
         loop {
             tokio::select! {
@@ -1760,7 +1803,13 @@ impl Server {
                                     Ok(conn) => {
                                         let peer_addr = conn.remote_address();
                                         if let Err(e) = h3_handler::handle_connection(conn, peer_addr, app).await {
-                                            eprintln!("H3 connection error: {}", e);
+                                            eprintln!("{}", e);
+                                        }
+                                    }
+                                    // A client that gives up during the QUIC handshake (#78).
+                                    Err(e) if h3_handler::quic_closed_normally(&e) => {
+                                        if crate::entry_point::verbose() {
+                                            eprintln!("QUIC handshake ended by the client: {e}");
                                         }
                                     }
                                     Err(e) => eprintln!("QUIC connection error: {}", e),
@@ -1788,11 +1837,25 @@ impl Server {
                 }
             }
         }
+        alt_svc::note_h3_stopped();
     }
 }
 
 
 
+
+/// Whether a TLS handshake error is the client hanging up (#70): the
+/// connection reset, aborted or closed before the handshake finished. A
+/// refused handshake (no shared protocol or cipher, a bad client
+/// certificate) is a rustls error of another kind and stays an error.
+#[cfg(feature = "http2")]
+pub(crate) fn client_hung_up(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        e.kind(),
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof | ErrorKind::NotConnected
+    )
+}
 
 /// The message for a listener that can't be bound: one line naming the
 /// address and what to do, instead of a panic (18.37.0).
@@ -1813,6 +1876,65 @@ pub fn bind_error_message(bind_addr: &str, e: &std::io::Error) -> String {
     }
 }
 
+/// Whether the server will serve TLS on its listener, known before the
+/// certificate exists (#60): `setup` binds and prints the banner before
+/// `tls = "internal"` issues its certificate and before ACME provisions one,
+/// so a configured certificate file alone isn't enough to tell.
+fn tls_expected() -> bool {
+    if !cfg!(feature = "http2") {
+        return false;
+    }
+    let configured = |name: &str| std::env::var(name).is_ok_and(|v| !v.trim().is_empty());
+    configured(crate::entry_point::Config::RWS_CONFIG_TLS_CERT_FILE)
+        || tls_internal_expected()
+        || (cfg!(feature = "acme") && configured(crate::entry_point::Config::RWS_CONFIG_ACME_DOMAINS))
+}
+
+#[cfg(feature = "http2")]
+fn tls_internal_expected() -> bool {
+    crate::tls::internal::enabled()
+}
+
+#[cfg(not(feature = "http2"))]
+fn tls_internal_expected() -> bool {
+    false
+}
+
+/// The first ACME domain that is a host name (not a `*.` wildcard), for the
+/// banner's URL; empty without ACME (or in a build without it).
+fn acme_banner_domain() -> String {
+    if !cfg!(feature = "acme") {
+        return String::new();
+    }
+    std::env::var(crate::entry_point::Config::RWS_CONFIG_ACME_DOMAINS)
+        .unwrap_or_default()
+        .split(',')
+        .map(|d| d.trim().trim_matches(|c| c == '"' || c == '\'' || c == '[' || c == ']').trim())
+        .find(|d| !d.is_empty() && !d.starts_with('*'))
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The URL the banner prints (#60): the scheme the listener speaks, the
+/// first ACME domain when there is one (else `localhost` for all
+/// interfaces, else the address), and the port unless it is the scheme's
+/// default — so it works when clicked or copied.
+fn banner_url(protocol: &str, ip: &str, port: i32) -> String {
+    let all = ip == "0.0.0.0" || ip == "::";
+    let domain = if protocol == "https" { acme_banner_domain() } else { String::new() };
+    let host = if !domain.is_empty() {
+        domain
+    } else if all {
+        "localhost".to_string()
+    } else if ip.contains(':') {
+        format!("[{ip}]")
+    } else {
+        ip.to_string()
+    };
+    let default_port = (protocol == "https" && port == 443) || (protocol == "http" && port == 80);
+    if default_port { format!("{protocol}://{host}") } else { format!("{protocol}://{host}:{port}") }
+}
+
 /// The few lines a start prints without `--verbose`: version, where the
 /// configuration came from, what is served and where.
 pub fn startup_summary(protocol: &str, ip: &str, port: i32) -> String {
@@ -1826,9 +1948,8 @@ pub fn startup_summary(protocol: &str, ip: &str, port: i32) -> String {
     let dir = crate::app::controller::static_resource::working_directory().to_string();
     let serving = if proxy { "reverse proxy (routes from the config)".to_string() } else { format!("files from {dir}") };
     let all = ip == "0.0.0.0" || ip == "::";
-    let host = if all { "localhost".to_string() } else if ip.contains(':') { format!("[{ip}]") } else { ip.to_string() };
     let mut out = format!("rws {} · {config}\nServing {serving}\n", env!("CARGO_PKG_VERSION"));
-    out.push_str(&format!("Server is up and running at: {protocol}://{host}:{port}\n"));
+    out.push_str(&format!("Server is up and running at: {}\n", banner_url(protocol, ip, port)));
     if all {
         out.push_str(&format!("  Listening on all interfaces ({ip}:{port}): other machines on the network can reach it.\n"));
         if !proxy && crate::server_config::ServerConfig::current().directory_listing {

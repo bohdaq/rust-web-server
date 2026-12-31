@@ -115,6 +115,19 @@ impl StaticResourceController {
     /// an untyped name, the SPA fallback. For a caller that already tried it.
     #[doc(hidden)]
     pub fn process_general(request: &Request, mut response: Response, config: &ServerConfig) -> Response {
+        // A directory URL whose directory has an `index.html` is that file (#63):
+        // without a Range, serve it exactly as a direct request for the file
+        // would be served — same bytes, compression, HEAD and validators. A
+        // Range (and OPTIONS, and anything the fast path declines) goes through
+        // the general path below, which evaluates the validators of the same
+        // index file.
+        if request.header(Header::_RANGE).is_none() {
+            if let Some((index_fs_path, index_url_path)) = directory_index(request) {
+                if let Some(served) = Self::serve_file(request, &mut response, config, &index_fs_path, &index_url_path) {
+                    return served;
+                }
+            }
+        }
         // A Range with an If-Range that no longer matches is answered as if
         // there were no Range: the whole, current file (#56). (The fast path
         // never takes a Range, so only this path needs it.)
@@ -160,7 +173,12 @@ impl StaticResourceController {
 
                 // Decoded and checked like the lookup itself (#55): the raw
                 // path names no file when it has escapes.
-                let static_filepath = static_fs_path(&components.path).unwrap_or_default();
+                // The validators belong to the file actually served: for a
+                // directory URL with an index.html that is the index file, not
+                // the directory (#63).
+                let static_filepath = directory_index(request)
+                    .map(|(index_fs_path, _)| index_fs_path)
+                    .unwrap_or_else(|| static_fs_path(&components.path).unwrap_or_default());
                 let boxed_modified_date_time = file_modified_utc(&static_filepath);
 
                 if boxed_modified_date_time.is_ok() {
@@ -219,8 +237,11 @@ impl StaticResourceController {
 
             // A 416 says how long the file is (RFC 9110 §15.5.17, #56).
             if response.status_code == 416 {
-                let length = URL::parse_request_target(&request.request_uri).ok()
-                    .and_then(|c| static_fs_path(&c.path).ok())
+                // For a directory URL that is the length of its index.html,
+                // not of the directory (#63).
+                let length = directory_index(request)
+                    .map(|(index_fs_path, _)| index_fs_path)
+                    .or_else(|| URL::parse_request_target(&request.request_uri).ok().and_then(|c| static_fs_path(&c.path).ok()))
                     .and_then(|p| metadata(p).ok())
                     .map(|md| md.len());
                 if let Some(length) = length {
@@ -287,7 +308,9 @@ impl StaticResourceController {
                 }
 
 
-                let static_filepath = static_fs_path(&request.request_uri).unwrap_or_default();
+                let static_filepath = directory_index(request)
+                    .map(|(index_fs_path, _)| index_fs_path)
+                    .unwrap_or_else(|| static_fs_path(&request.request_uri).unwrap_or_default());
                 let boxed_modified_date_time = file_modified_utc(&static_filepath);
 
                 if boxed_modified_date_time.is_ok() {
@@ -372,12 +395,20 @@ impl StaticResourceController {
         }
         let path = URL::request_target_path(&request.request_uri)?;
         let fs_path = static_fs_path(&os_specific_path(path)).ok()?;
+        Self::serve_file(request, response, config, &fs_path, path)
+    }
+
+    /// `serve_regular_file` for the regular file at `fs_path`, with `url_path`
+    /// the request path that names it: a directory URL serves its `index.html`
+    /// through this same code (`#63`), so the representation, validators,
+    /// `304`, HEAD and compression are those of a direct request for the file.
+    fn serve_file(request: &Request, response: &mut Response, config: &ServerConfig, fs_path: &str, url_path: &str) -> Option<Response> {
         // A symlink whose own name has no recognizable type goes to the
         // general path, which takes the type from the link target: such names
         // are opened with O_NOFOLLOW, so a symlink simply fails to open.
-        let mime = MimeType::mime_type_for(&fs_path);
+        let mime = MimeType::mime_type_for(fs_path);
         let follow_symlinks = mime != MimeType::APPLICATION_OCTET_STREAM;
-        let file = open_file_cache::open(&fs_path, follow_symlinks)?;
+        let file = open_file_cache::open(fs_path, follow_symlinks)?;
         let state = file.state()?;
 
         // A compressible text file for a client that accepts br, zstd or gzip
@@ -401,7 +432,7 @@ impl StaticResourceController {
         {
             None
         } else {
-            dictionaries::matching_pattern(&config.compression_dictionaries, path)
+            dictionaries::matching_pattern(&config.compression_dictionaries, url_path)
         };
         let delta = match dictionary_pattern {
             Some(_) => {
@@ -420,7 +451,7 @@ impl StaticResourceController {
         // compressed (each representation needs its own strong ETag), and the
         // nanosecond Last-Modified, built without format!: this runs for
         // every request.
-        let tag = etag::tag(&fs_path, state.len, state.modified);
+        let tag = etag::tag(fs_path, state.len, state.modified);
         let len = Decimal::new(state.len as u128);
         let mut etag_value = String::with_capacity(tag.len() + len.as_str().len() + 8);
         etag_value.push('"');
@@ -454,7 +485,7 @@ impl StaticResourceController {
             sent_delta = Some(*coding);
             Some(bytes.to_vec())
         } else if let Some(encoding) = encoding {
-            match file.encoded(&state, encoding, &fs_path).ok()? {
+            match file.encoded(&state, encoding, fs_path).ok()? {
                 open_file_cache::Encoded::Smaller(bytes) => {
                     sent_encoded = Some(encoding);
                     Some(bytes.to_vec())
@@ -485,7 +516,7 @@ impl StaticResourceController {
         let Some(body) = body else {
             response.headers.push(Header { name: Header::_CONTENT_TYPE.into(), value: mime.to_string().into() });
             response.headers.push(Header { name: Header::_CONTENT_LENGTH.into(), value: len.as_str().to_string().into() });
-            response.stream_file = Some(fs_path);
+            response.stream_file = Some(fs_path.to_string());
             mark_dictionary(&mut response, dictionary_pattern);
             return Some(response);
         };
@@ -1003,6 +1034,31 @@ const DIRECTORY_LISTING_TAIL: &str = concat!(
     "</html>\n",
 );
 
+/// The `index.html` a directory URL serves, as `(filesystem path, URL path)`
+/// of the file itself: `/dir/` and `/dir` both resolve to
+/// `/dir/index.html` (and `/` to `/index.html`). `None` for a file, a missing
+/// path, or a directory without an `index.html` — a directory listing keeps
+/// the general path. The URL path is the one a direct request for the file
+/// uses, so its MIME type, compression dictionaries and range handling are
+/// what that request gets.
+fn directory_index(request: &Request) -> Option<(String, String)> {
+    let path = URL::request_target_path(&request.request_uri)?;
+    let dir_fs_path = static_fs_path(&os_specific_path(path)).ok()?;
+    if !std::path::Path::new(&dir_fs_path).is_dir() {
+        return None;
+    }
+    let index_url_path = if path.ends_with('/') {
+        format!("{path}index.html")
+    } else {
+        format!("{path}/index.html")
+    };
+    let index_fs_path = static_fs_path(&os_specific_path(&index_url_path)).ok()?;
+    if !std::path::Path::new(&index_fs_path).is_file() {
+        return None;
+    }
+    Some((index_fs_path, index_url_path))
+}
+
 /// The process working directory — the static-file root — read once.
 /// `rws` never changes it after startup, and `std::env::current_dir()` is
 /// several syscalls (on macOS it opens "."): the static-file path used to ask
@@ -1080,7 +1136,9 @@ pub fn range_is_stale(request: &Request) -> bool {
     }
     let validator = if_range.value.trim();
     let Some(path) = URL::request_target_path(&request.request_uri) else { return true };
-    let Ok(fs_path) = static_fs_path(&os_specific_path(path)) else { return true };
+    let Ok(requested_path) = static_fs_path(&os_specific_path(path)) else { return true };
+    // A directory URL serving its index.html compares against that file (#63).
+    let fs_path = directory_index(request).map(|(index_fs_path, _)| index_fs_path).unwrap_or(requested_path);
     let (Ok(modified), Ok(md)) = (file_modified_utc(&fs_path), metadata(&fs_path)) else { return true };
     if validator.starts_with('"') {
         return validator != format!("\"{}-{}\"", etag::tag(&fs_path, md.len(), modified), md.len());

@@ -46,6 +46,10 @@ rws --tls-cert-file=cert.pem --tls-key-file=key.pem
 | Flag | Short | Type | Default | Maps to |
 |------|-------|------|---------|---------|
 | `--http-redirect-port=<n>` | — | integer | `` (empty) | `RWS_CONFIG_HTTP_REDIRECT_PORT` |
+| `--tls=internal` | — | string | `` (empty) | `RWS_CONFIG_TLS` |
+
+`--tls=internal` serves HTTPS with a certificate from rws's own local CA for
+development — see [Local HTTPS](/features/https-tls/).
 
 :::note[mTLS]
 `RWS_CONFIG_TLS_CLIENT_CA_FILE` has no CLI flag. Set it via the environment
@@ -67,9 +71,47 @@ Long form only (`acme` feature). See [Automatic HTTPS](/features/acme/).
 | `--acme-cert-path=<path>` | path | `` (empty) | `RWS_CONFIG_ACME_CERT_PATH` |
 | `--acme-key-path=<path>` | path | `` (empty) | `RWS_CONFIG_ACME_KEY_PATH` |
 | `--acme-profile=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_PROFILE` |
+| `--acme-challenge=<type>` | string | `http-01` | `RWS_CONFIG_ACME_CHALLENGE` |
+| `--acme-dns-provider=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_PROVIDER` |
+| `--acme-dns-server=<host[:port]>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_SERVER` |
+| `--acme-dns-zone=<zone>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_ZONE` |
+| `--acme-dns-tsig-key=<name>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_TSIG_KEY` |
+| `--acme-dns-tsig-algorithm=<alg>` | string | `hmac-sha256` | `RWS_CONFIG_ACME_DNS_TSIG_ALGORITHM` |
+| `--acme-dns-exec=<program>` | path | `` (empty) | `RWS_CONFIG_ACME_DNS_EXEC` |
+| `--acme-dns-propagation-secs=<n>` | integer | `120` | `RWS_CONFIG_ACME_DNS_PROPAGATION_SECS` |
+| `--acme-dns-api-url=<url>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_API_URL` |
+| `--acme-dns-zone-id=<id>` | string | `` (empty) | `RWS_CONFIG_ACME_DNS_ZONE_ID` |
+| `--acme-redis=<host:port>` | string | `` (empty) | `RWS_CONFIG_ACME_REDIS` |
+| `--acme-redis-prefix=<prefix>` | string | `rws:acme` | `RWS_CONFIG_ACME_REDIS_PREFIX` |
+| `--acme-on-demand=<bool>` | bool | `false` | `RWS_CONFIG_ACME_ON_DEMAND` |
+| `--acme-on-demand-ask=<url>` | string | `` (empty) | `RWS_CONFIG_ACME_ON_DEMAND_ASK` |
 
-Settings not listed on this page have no flag; set them through the
-environment or `rws.config.toml`.
+Secrets (`RWS_CONFIG_ACME_DNS_TSIG_SECRET`, `RWS_CONFIG_ACME_DNS_API_TOKEN`)
+have no flag, so they don't end up in the process list.
+
+## Static files
+
+| Flag | Type | Default | Maps to |
+|------|------|---------|---------|
+| `--spa-fallback=<file>` | path | `` (empty) | `RWS_CONFIG_SPA_FALLBACK` |
+| `--directory-listing=<bool>` | bool | `true` | `RWS_CONFIG_DIRECTORY_LISTING` |
+
+`--spa-fallback=index.html` serves `index.html` for paths that match no file,
+so a single-page app's deep links load (since 18.41.0). `--directory-listing=false`
+answers `404` for a directory without an `index.html` instead of listing it.
+The rest of the SPA settings (`spa_fallback_routes`,
+`spa_fallback_exclude_prefixes`) have no flag — see
+[Static files](/features/static-files/).
+
+```bash
+cd dist && rws --spa-fallback=index.html --directory-listing=false
+```
+
+## Settings without a flag
+
+Most settings have no flag: set them in `rws.config.toml` or as `RWS_CONFIG_*`
+environment variables — [Environment variables](/configuration/env-vars/) lists
+every one. `rws --help` and an unknown-argument error say so too.
 
 ## CORS
 
@@ -99,7 +141,7 @@ rws \
 ```
 
 :::caution[allow-all takes precedence]
-When `--cors-allow-all=true` (the default), the specific `--cors-allow-origins`,
+When `--cors-allow-all=true`, the specific `--cors-allow-origins`,
 `--cors-allow-methods`, and `--cors-allow-headers` flags are ignored. Set
 `--cors-allow-all=false` to activate fine-grained CORS control.
 :::
@@ -157,60 +199,6 @@ rws --port=9090
 
 ## Full flag reference
 
-```
-rws [OPTIONS]
-
-OPTIONS:
-  -i, --ip=<addr>
-        IP address to bind (default: 0.0.0.0)
-
-  -p, --port=<n>
-        TCP port to listen on (default: 7878)
-
-  -t, --thread-count=<n>
-        Worker thread pool size (http1 build only; default: 200)
-
-  -r, --request-allocation-size-in-bytes=<n>
-        Read buffer size per request in bytes (default: 10000)
-
-  -s, --tls-cert-file=<path>
-        Path to PEM certificate chain; enables TLS when set
-
-  -k, --tls-key-file=<path>
-        Path to PEM private key; enables TLS when set
-
-  -a, --cors-allow-all=<bool>
-        Allow all CORS origins (default: true)
-
-  -o, --cors-allow-origins=<list>
-        Comma-separated allowed origins
-
-  -m, --cors-allow-methods=<list>
-        Comma-separated allowed HTTP methods
-
-  -h, --cors-allow-headers=<list>
-        Comma-separated allowed request headers (lowercase)
-
-  -c, --cors-allow-credentials=<bool>
-        Allow credentials in CORS requests
-
-  -e, --cors-expose-headers=<list>
-        Comma-separated response headers exposed to the browser (lowercase)
-
-  -g, --cors-max-age=<seconds>
-        Preflight cache duration in seconds (default: 86400)
-
-      --http-redirect-port=<n>
-        Plain-HTTP port that 301-redirects to HTTPS (and answers ACME HTTP-01)
-
-      --acme-domains, --acme-email, --acme-staging, --acme-directory,
-      --acme-ca-file, --acme-challenge-port, --acme-cert-path, --acme-key-path,
-      --acme-profile
-        ACME settings (see above)
-
-  -V, --version          Print the version and exit
-      --help             Print usage and exit
-      --check[=<file>]   Validate the configuration and exit (--format=json for JSON)
-      --windows-service=<dir>
-                         (Windows) Run as a service serving <dir>
-```
+`rws --help` prints every flag with its environment variable and a one-line
+description, grouped as above. The tables on this page list the same flags;
+a test (`cli_args_page_lists_every_flag`) fails when the two differ.

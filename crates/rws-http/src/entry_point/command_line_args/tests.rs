@@ -388,3 +388,33 @@ fn short_h_and_help_print_help() {
     }
     assert_eq!(super::informational_flag_output(&strings(&["rws", "-h=content-type"])), None);
 }
+
+/// #64: the serve-a-folder flow turns on the SPA fallback (and turns off the
+/// listing) with a flag; both used to be unknown arguments.
+#[test]
+fn static_file_flags_are_accepted_and_shown_in_help() {
+    let ok = |a: &[&str]| super::check_binary_args(&strings(a));
+    assert!(ok(&["rws", "--spa-fallback=index.html", "--directory-listing=false"]).is_ok());
+    let flags = super::CommandLineArgument::get_command_line_arg_list();
+    let env_of = |long: &str| flags.iter().find(|f| f.long_form == long).map(|f| f.environment_variable.clone());
+    assert_eq!(Some("RWS_CONFIG_SPA_FALLBACK".to_string()), env_of("spa-fallback"));
+    assert_eq!(Some("RWS_CONFIG_DIRECTORY_LISTING".to_string()), env_of("directory-listing"));
+
+    let help = super::informational_flag_output(&strings(&["rws", "--help"])).unwrap();
+    let section = &help[help.find("Static files:").expect("a Static files section")..];
+    assert!(section.contains("--spa-fallback=<value>") && section.contains("[env: RWS_CONFIG_SPA_FALLBACK]"), "{section}");
+    assert!(section.contains("--directory-listing=<value>"), "{section}");
+    assert!(help.contains("More settings have no flag"), "help says settings without a flag exist");
+}
+
+/// #64: an argument error no longer claims `--help` lists every option; it
+/// points to where the settings without a flag are.
+#[test]
+fn argument_errors_point_to_settings_without_a_flag() {
+    let err = super::check_binary_args(&strings(&["rws", "--spa-fallback-routes=/app"])).unwrap_err();
+    assert!(!err.contains("lists every option"), "{err}");
+    assert!(err.contains("https://rws8.tech/docs/configuration/env-vars/"), "{err}");
+    assert!(err.contains("rws.config.toml or RWS_CONFIG_*"), "{err}");
+    let err = super::check_binary_args(&strings(&["rws", "--port"])).unwrap_err();
+    assert!(err.contains("needs a value") && err.contains("env-vars"), "{err}");
+}

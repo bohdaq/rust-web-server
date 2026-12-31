@@ -43,6 +43,16 @@ const VECTORED_MIN: usize = 16 * 1024;
 #[doc(hidden)]
 pub const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The `Alt-Svc` header on an HTTP/1.1 response over TLS: HTTP/3 while its
+/// listener is up ([`super::alt_svc`], #77), else the HTTP/2 this listener
+/// speaks through ALPN.
+fn alt_svc_header(server_port: i32) -> Header {
+    match super::alt_svc::h3() {
+        Some(h3) => Header { name: Header::_ALT_SVC.into(), value: h3.into() },
+        None => Header { name: Header::_ALT_SVC.into(), value: format!("h2=\":{}\"", server_port).into() },
+    }
+}
+
 /// Serve HTTP/1.1 requests on `stream` until the client closes, asks to close,
 /// idles past [`READ_TIMEOUT`], or sends something unparseable.
 /// `is_tls` adds the `Strict-Transport-Security` and `Alt-Svc` headers.
@@ -124,6 +134,10 @@ where
                 return Err(message);
             }
         };
+        // Counted from here until this iteration ends, i.e. until the response
+        // has been written — sendfile and streamed bodies included: a graceful
+        // shutdown waits for it (#75; it used to wait only for the handler).
+        let _in_flight = crate::metrics::InFlight::start();
 
         // RFC 9110 §10.1.1: only `100-continue` is understood.
         let expects_continue = match request.header(Header::_EXPECT) {
@@ -195,11 +209,7 @@ where
             response.drop_content_for_status();
             if is_tls {
                 response.headers.push(Header::get_hsts_header());
-                #[cfg(feature = "http3")]
-                let alt_svc = format!("h3=\":{}\"", server_port);
-                #[cfg(not(feature = "http3"))]
-                let alt_svc = format!("h2=\":{}\"", server_port);
-                response.headers.push(Header { name: Header::_ALT_SVC.into(), value: alt_svc.into() });
+                response.headers.push(alt_svc_header(server_port));
             }
             response.headers.push(Header {
                 name: Header::_CONNECTION.into(),
@@ -336,11 +346,7 @@ where
         response.drop_content_for_status();
         if is_tls {
             response.headers.push(Header::get_hsts_header());
-            #[cfg(feature = "http3")]
-            let alt_svc = format!("h3=\":{}\"", server_port);
-            #[cfg(not(feature = "http3"))]
-            let alt_svc = format!("h2=\":{}\"", server_port);
-            response.headers.push(Header { name: Header::_ALT_SVC.into(), value: alt_svc.into() });
+            response.headers.push(alt_svc_header(server_port));
         }
         response.headers.push(Header {
             name: Header::_CONNECTION.into(),
@@ -403,8 +409,8 @@ pub async fn execute_request<A: Application + Send + 'static>(
     connection: &ConnectionInfo,
     hints: Option<std::sync::Arc<crate::early_hints::Sink>>,
 ) -> Result<(Request, Result<Response, String>), String> {
-    // Counted while the handler runs: a graceful shutdown waits for it.
-    let _in_flight = crate::metrics::InFlight::start();
+    // Not counted here: each protocol counts a request until its response is
+    // written (metrics::InFlight), which a graceful shutdown waits for (#75).
     let async_result = match app.execute_async(&request, connection) {
         Some(future) => {
             // `pin!` keeps the scoped future on the stack: no allocation.
@@ -794,6 +800,70 @@ mod tests {
         write_all_vectored(&mut server, &head, &body).await.unwrap();
         drop(server);
         assert_eq!([head, body].concat(), reader.await.unwrap());
+    }
+
+    /// A file response as the static controller builds one: `stream_file`
+    /// with its length, sent with sendfile over plain TCP.
+    #[derive(Clone)]
+    struct Download(String, usize);
+
+    impl Application for Download {
+        fn execute(&self, _request: &Request, _connection: &ConnectionInfo) -> Result<Response, String> {
+            let mut response = Response::text(STATUS_CODE_REASON_PHRASE.n200_ok, "");
+            response.content_range_list.clear();
+            response.headers.push(Header::new(Header::_CONTENT_TYPE, "application/octet-stream".to_string()));
+            response.headers.push(Header::new(Header::_CONTENT_LENGTH, self.1.to_string()));
+            response.stream_file = Some(self.0.clone());
+            Ok(response)
+        }
+    }
+
+    /// #75: a graceful shutdown waited only for handlers, and a file handler
+    /// returns at once, so a download still being written was cut off when
+    /// the process exited. The drain must last until the body is sent.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn drain_waits_until_a_download_is_written() {
+        const LEN: usize = 32 * 1024 * 1024;
+        let file = crate::test_env::TempPath::new("drain_waits_for_a_download.bin");
+        std::fs::write(&*file, vec![7u8; LEN]).unwrap();
+        let app = Download(file.to_string_lossy().to_string(), LEN);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (socket, peer) = listener.accept().await.unwrap();
+            serve(socket, peer, None, false, app).await
+        });
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        client.write_all(b"GET /big.bin HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
+        let mut first = vec![0u8; 64 * 1024];
+        let mut received = client.read(&mut first).await.unwrap();
+        assert!(received > 0);
+
+        // A slow client: 64 KiB every 2 ms, about a second for the file —
+        // longer than the socket buffers can hide.
+        let reader = tokio::spawn(async move {
+            let mut buffer = vec![0u8; 64 * 1024];
+            loop {
+                let n = client.read(&mut buffer).await.unwrap();
+                if n == 0 {
+                    return received;
+                }
+                received += n;
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+        });
+
+        let started = std::time::Instant::now();
+        let still_running = crate::server::drain_requests_within(std::time::Duration::from_secs(30)).await;
+        let drained_after = started.elapsed();
+        let total = reader.await.unwrap();
+        assert_eq!(0, still_running);
+        assert!(total >= LEN, "the whole response arrives: {total} of {LEN} body bytes");
+        assert!(
+            drained_after >= std::time::Duration::from_millis(200),
+            "the drain returned after {drained_after:?}, while the body was still being written"
+        );
     }
 
     #[derive(Clone)]

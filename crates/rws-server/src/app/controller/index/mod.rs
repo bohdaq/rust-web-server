@@ -2,12 +2,14 @@
 mod tests;
 
 use file_ext::FileExt;
+use crate::app::controller::static_resource::StaticResourceController;
 use crate::controller::Controller;
 use crate::mime_type::MimeType;
 use crate::range::Range;
-use crate::request::Request;
+use crate::request::{METHOD, Request};
 use crate::response::{Response, STATUS_CODE_REASON_PHRASE};
 use crate::server::ConnectionInfo;
+use crate::server_config::ServerConfig;
 use crate::symbol::SYMBOL;
 
 pub struct IndexController;
@@ -17,7 +19,24 @@ impl Controller for IndexController {
         request.request_uri == SYMBOL.slash
     }
 
-    fn process(_request: &Request, mut response: Response, _connection: &ConnectionInfo) -> Response {
+    fn process(request: &Request, mut response: Response, _connection: &ConnectionInfo) -> Response {
+        // The site's own index.html is a static file: a GET/HEAD of `/` is
+        // served exactly as a direct request for `/index.html` — the same
+        // validators, `304`, byte ranges, HEAD headers and compression (#63).
+        // Without ./index.html the embedded page below stays the home page.
+        if (request.method == METHOD.get || request.method == METHOD.head)
+            && request.request_uri == SYMBOL.slash
+            && FileExt::does_file_exist(IndexController::INDEX_FILEPATH)
+        {
+            let config = ServerConfig::current();
+            let mut index_request = request.clone();
+            index_request.request_uri = format!("/{}", IndexController::INDEX_FILEPATH);
+            if let Some(served) = StaticResourceController::serve_regular_file(&index_request, &mut response, &config) {
+                return served;
+            }
+            return StaticResourceController::process_general(&index_request, response, &config);
+        }
+
         response.status_code = *STATUS_CODE_REASON_PHRASE.n200_ok.status_code;
         response.reason_phrase = STATUS_CODE_REASON_PHRASE.n200_ok.reason_phrase.to_string();
 
