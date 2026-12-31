@@ -7,6 +7,14 @@ Releases and binaries: [GitHub releases](https://github.com/bohdaq/rust-web-serv
 
 ## Unreleased
 
+### Security
+
+- **wasmtime 51.0.1** (RUSTSEC-2026-0633 to -0643 and -0646 to -0648:
+  memory corruption, host segfaults and panics a Wasm guest could cause,
+  missing Spectre guards on bulk memory operations, fuel that didn't bound
+  execution time). wasmtime is used only by the `wasm-plugins` feature;
+  the plugin API and its limits are unchanged.
+
 ### Added
 
 - **Admin identity: LDAP, SCIM, roles scoped to hosts** (#105):
